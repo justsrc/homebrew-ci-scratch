@@ -7,6 +7,7 @@ on:
 
 env:
   HOMEBREW_DEVELOPER: "1"
+  HOMEBREW_GITHUB_ACTIONS: "1"
   HOMEBREW_NO_AUTO_UPDATE: "1"
   HOMEBREW_NO_INSTALL_FROM_API: "1"
   HOMEBREW_NO_BUILD_ERROR_ISSUES: "1"
@@ -20,20 +21,19 @@ jobs:
       image: ghcr.io/homebrew/brew:main
     timeout-minutes: 15
     steps:
-      - name: Check out throwaway repo
-        uses: actions/checkout@v4
-
       - name: Set up Homebrew
-        uses: Homebrew/actions/setup-homebrew@main
+        uses: Homebrew/actions/setup-homebrew@0b16b605ebbe8881267b416ec353d8c56db035f2 # 2026.12.16.1
         with:
           core: true
+          cask: false
 
       - name: Stage formula in homebrew-core
         run: |
           core_repo="$(brew --repository homebrew/core)"
           git -C "$core_repo" config user.name "CI Test"
           git -C "$core_repo" config user.email "ci@example.invalid"
-          cp Formula/o/opencode.rb "$core_repo/Formula/o/opencode.rb"
+          curl -fsSL "https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/${GITHUB_SHA}/Formula/o/opencode.rb" \
+            -o "$core_repo/Formula/o/opencode.rb"
           git -C "$core_repo" add Formula/o/opencode.rb
           git -C "$core_repo" commit -m "opencode 2.6.4"
 
@@ -69,20 +69,19 @@ jobs:
           - name: macOS 27-arm64
             runner: xcode-27
     steps:
-      - name: Check out throwaway repo
-        uses: actions/checkout@v4
-
       - name: Set up Homebrew
-        uses: Homebrew/actions/setup-homebrew@main
+        uses: Homebrew/actions/setup-homebrew@0b16b605ebbe8881267b416ec353d8c56db035f2 # 2026.12.16.1
         with:
           core: true
+          cask: false
 
       - name: Stage formula in homebrew-core
         run: |
           core_repo="$(brew --repository homebrew/core)"
           git -C "$core_repo" config user.name "CI Test"
           git -C "$core_repo" config user.email "ci@example.invalid"
-          cp Formula/o/opencode.rb "$core_repo/Formula/o/opencode.rb"
+          curl -fsSL "https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/${GITHUB_SHA}/Formula/o/opencode.rb" \
+            -o "$core_repo/Formula/o/opencode.rb"
           git -C "$core_repo" add Formula/o/opencode.rb
           git -C "$core_repo" commit -m "opencode 2.6.4"
 
