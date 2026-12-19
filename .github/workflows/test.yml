@@ -1,0 +1,60 @@
+name: Test opencode 2.6.4 formula
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  test:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+          - ubuntu-24.04
+          - ubuntu-24.04-arm
+          - macos-15
+    env:
+      HOMEBREW_DEVELOPER: "1"
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+      HOMEBREW_NO_INSTALL_FROM_API: "1"
+      HOMEBREW_NO_BUILD_ERROR_ISSUES: "1"
+      HOMEBREW_NO_ANALYTICS: "1"
+    steps:
+      - name: Check out throwaway repo
+        uses: actions/checkout@v4
+
+      - name: Set up Homebrew
+        uses: Homebrew/actions/setup-homebrew@main
+        with:
+          core: true
+
+      - name: Stage formula in homebrew-core
+        run: |
+          core_repo="$(brew --repository homebrew/core)"
+          git -C "$core_repo" config user.name "CI Test"
+          git -C "$core_repo" config user.email "ci@example.invalid"
+          cp Formula/o/opencode.rb "$core_repo/Formula/o/opencode.rb"
+          git -C "$core_repo" add Formula/o/opencode.rb
+          git -C "$core_repo" commit -m "opencode 2.6.4"
+
+      - name: Style check
+        run: brew style --formula opencode
+
+      - name: Livecheck (including resources)
+        run: brew livecheck --resources --formula opencode
+
+      - name: Audit (strict, online)
+        run: brew audit --strict --online --git --skip-style opencode
+
+      - name: Install build dependencies
+        run: brew install --only-dependencies --formula opencode
+
+      - name: Build from source
+        run: brew install --formula --build-from-source --verbose opencode
+
+      - name: Run brew test
+        run: brew test --verbose opencode
