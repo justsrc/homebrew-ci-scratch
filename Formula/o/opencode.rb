@@ -249,6 +249,11 @@ class Opencode < Formula
       "WASM_OPT"                => wasm_opt,
     )
     cd "packages/desktop" do
+      # Cargo 1.100 changed its internal build-dir layout; match package_id + web-plugins instead of old out_dir path.
+      inreplace "scripts/web.ps1",
+                /\(\[string\]\$msg\.out_dir -match '[^']*out\$'\)/,
+                "([string]$msg.package_id -match 'opencode-desktop' -and " \
+                "(Test-Path (Join-Path $msg.out_dir 'web-plugins/index.json')))"
       with_env(web_env) do
         system "pwsh", "scripts/web.ps1", "-NoServe", "-Out", web_dir
       end
