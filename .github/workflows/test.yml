@@ -5,24 +5,20 @@ on:
     branches: [main]
   workflow_dispatch:
 
+env:
+  HOMEBREW_DEVELOPER: "1"
+  HOMEBREW_NO_AUTO_UPDATE: "1"
+  HOMEBREW_NO_INSTALL_FROM_API: "1"
+  HOMEBREW_NO_BUILD_ERROR_ISSUES: "1"
+  HOMEBREW_NO_ANALYTICS: "1"
+
 jobs:
-  test:
-    name: ${{ matrix.os }}
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 90
-    strategy:
-      fail-fast: false
-      matrix:
-        os:
-          - ubuntu-24.04
-          - ubuntu-24.04-arm
-          - macos-15
-    env:
-      HOMEBREW_DEVELOPER: "1"
-      HOMEBREW_NO_AUTO_UPDATE: "1"
-      HOMEBREW_NO_INSTALL_FROM_API: "1"
-      HOMEBREW_NO_BUILD_ERROR_ISSUES: "1"
-      HOMEBREW_NO_ANALYTICS: "1"
+  syntax:
+    name: Syntax, livecheck, and audit
+    runs-on: ubuntu-24.04
+    container:
+      image: ghcr.io/homebrew/brew:main
+    timeout-minutes: 15
     steps:
       - name: Check out throwaway repo
         uses: actions/checkout@v4
@@ -49,6 +45,46 @@ jobs:
 
       - name: Audit (strict, online)
         run: brew audit --strict --online --git --skip-style opencode
+
+  build:
+    needs: syntax
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.runner }}
+    container: ${{ matrix.container }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Linux x86_64
+            runner: ubuntu-24.04
+            container: ghcr.io/homebrew/brew:main
+          - name: Linux arm64
+            runner: ubuntu-24.04-arm
+            container: ghcr.io/homebrew/brew:main
+          - name: macOS 15-arm64
+            runner: macos-15
+          - name: macOS 26-arm64
+            runner: macos-26
+          - name: macOS 27-arm64
+            runner: xcode-27
+    steps:
+      - name: Check out throwaway repo
+        uses: actions/checkout@v4
+
+      - name: Set up Homebrew
+        uses: Homebrew/actions/setup-homebrew@main
+        with:
+          core: true
+
+      - name: Stage formula in homebrew-core
+        run: |
+          core_repo="$(brew --repository homebrew/core)"
+          git -C "$core_repo" config user.name "CI Test"
+          git -C "$core_repo" config user.email "ci@example.invalid"
+          cp Formula/o/opencode.rb "$core_repo/Formula/o/opencode.rb"
+          git -C "$core_repo" add Formula/o/opencode.rb
+          git -C "$core_repo" commit -m "opencode 2.6.4"
 
       - name: Install build dependencies
         run: brew install --only-dependencies --formula opencode

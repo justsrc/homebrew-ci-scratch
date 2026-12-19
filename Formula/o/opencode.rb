@@ -126,6 +126,7 @@ class Opencode < Formula
     # Build libghostty-vt for the Rune Web terminal guest using Zig 0.17 offline
     ghostty_vt_prefix = buildpath/"ghostty-vt-out"
     ghostty_vt_cache = buildpath/"ghostty-vt-zig-cache"
+    ghostty_vt_rev = resource("ghostty-vt").version.to_s[0, 7]
     cd "ghostty-vt" do
       with_env(ZIG_GLOBAL_CACHE_DIR: ghostty_vt_cache) do
         system formula_opt_bin("zig")/"zig", "build",
@@ -134,7 +135,7 @@ class Opencode < Formula
                "-Dsimd=false",
                "-Dtarget=wasm32-freestanding",
                "-Dcpu=baseline",
-               "-Dversion-string=1.4.0-main+#{resource("ghostty-vt").version[0, 7]}",
+               "-Dversion-string=1.4.0-main+#{ghostty_vt_rev}",
                "-Dapp-runtime=none",
                "-Demit-xcframework=false",
                "-Demit-themes=false",
@@ -149,7 +150,7 @@ class Opencode < Formula
       system "cargo", "install", *std_cargo_args(root: buildpath/"wasm-bindgen")
     end
 
-    rune_cli_target = buildpath/"rune-cli-target"
+    rune_cli_root = buildpath/"rune-cli"
     mermaid_target = buildpath/"mermaid-wasm-target"
     spell_target = buildpath/"spell-wasm-target"
     terminal_target = buildpath/"terminal-wasm-target"
@@ -174,37 +175,38 @@ class Opencode < Formula
       "CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_LINKER" => "wasm-ld",
       "CARGO_NET_OFFLINE"                          => "true",
     }
+    base_wasm_flags = ["--sysroot", HOMEBREW_PREFIX]
+    mem_64m_flags = [*base_wasm_flags, "-C", "link-arg=--max-memory=67108864"].join("\x1f")
+    mem_256m_flags = [*base_wasm_flags, "-C", "link-arg=--max-memory=268435456"].join("\x1f")
 
     resource("rune").stage do
       with_env(RUNE_CLI_REV: resource("rune").version.to_s) do
-        system "cargo", "build", "--locked", "--offline", "--release",
-               "-p", "rune-cli", "--target-dir", rune_cli_target
+        system "cargo", "install", *std_cargo_args(path: "crates/rune-cli", root: rune_cli_root)
       end
 
-      with_env(wasm_env.merge(
-        "CARGO_ENCODED_RUSTFLAGS" => ["--sysroot", HOMEBREW_PREFIX, "-C", "link-arg=--max-memory=67108864"].join("\x1f"),
-      )) do
-        system "cargo", "build", "--locked", "--offline", "--release",
+      mermaid_env = wasm_env.merge("CARGO_ENCODED_RUSTFLAGS" => mem_64m_flags)
+      with_env(mermaid_env) do
+        system "cargo", "build", "--lib", "--locked", "--offline", "--release",
                "--target", "wasm32-unknown-unknown",
                "--manifest-path", "tools/mermaid-wasm/Cargo.toml",
                "--target-dir", mermaid_target
       end
 
-      with_env(wasm_env.merge(
-        "CARGO_ENCODED_RUSTFLAGS" => ["--sysroot", HOMEBREW_PREFIX, "-C", "link-arg=--max-memory=268435456"].join("\x1f"),
-      )) do
-        system "cargo", "build", "--locked", "--offline", "--release",
+      spell_env = wasm_env.merge("CARGO_ENCODED_RUSTFLAGS" => mem_256m_flags)
+      with_env(spell_env) do
+        system "cargo", "build", "--lib", "--locked", "--offline", "--release",
                "--target", "wasm32-unknown-unknown",
                "--manifest-path", "tools/spell-wasm/Cargo.toml",
                "--target-dir", spell_target
       end
     end
 
-    with_env(wasm_env.merge(
+    terminal_env = wasm_env.merge(
       "GHOSTTY_VT_LIB"          => ghostty_vt_lib,
-      "CARGO_ENCODED_RUSTFLAGS" => ["--sysroot", HOMEBREW_PREFIX, "-C", "link-arg=--max-memory=268435456"].join("\x1f"),
-    )) do
-      system "cargo", "build", "--locked", "--offline", "--release",
+      "CARGO_ENCODED_RUSTFLAGS" => mem_256m_flags,
+    )
+    with_env(terminal_env) do
+      system "cargo", "build", "--lib", "--locked", "--offline", "--release",
              "--target", "wasm32-unknown-unknown",
              "--manifest-path", "packages/desktop/tools/terminal-wasm/Cargo.toml",
              "--target-dir", terminal_target
@@ -221,16 +223,17 @@ class Opencode < Formula
            terminal_target/"wasm32-unknown-unknown/release/terminal_wasm.wasm"
 
     web_dir = buildpath/"web"
+    web_env = wasm_env.merge(
+      "CARGO_ENCODED_RUSTFLAGS" => base_wasm_flags.join("\x1f"),
+      "CARGO_INCREMENTAL"       => "0",
+      "RUNE_CLI"                => rune_cli_root/"bin/rune",
+      "MERMAID_WASM"            => mermaid_wasm,
+      "SPELL_WASM"              => spell_wasm,
+      "TERMINAL_WASM"           => terminal_wasm,
+      "WASM_OPT"                => wasm_opt,
+    )
     cd "packages/desktop" do
-      with_env(wasm_env.merge(
-        "CARGO_ENCODED_RUSTFLAGS" => ["--sysroot", HOMEBREW_PREFIX].join("\x1f"),
-        "CARGO_INCREMENTAL"       => "0",
-        "RUNE_CLI"                => rune_cli_target/"release/rune",
-        "MERMAID_WASM"            => mermaid_wasm,
-        "SPELL_WASM"              => spell_wasm,
-        "TERMINAL_WASM"           => terminal_wasm,
-        "WASM_OPT"                => wasm_opt,
-      )) do
+      with_env(web_env) do
         system "pwsh", "scripts/web.ps1", "-NoServe", "-Out", web_dir
       end
     end
