@@ -283,5 +283,16 @@ class Opencode < Formula
     entries = JSON.parse(shell_output("#{bin}/opencode api --standalone config.get"))
     project = entries.find { |entry| entry["path"] == (testpath/"opencode.json").realpath.to_s }
     assert_equal "hi", project.dig("info", "agents", "brewtest", "system")
+
+    port = free_port
+    with_test_process(bin/"opencode", "serve", "--hostname", "127.0.0.1", "--port", port.to_s) do
+      html = shell_output("curl --silent --show-error --fail --retry 10 --retry-delay 1 " \
+                          "--retry-connrefused http://127.0.0.1:#{port}/")
+      assert_match(/src="boot\.js\?v=\h+"/, html)
+
+      system "curl", "--silent", "--show-error", "--fail", "--output", testpath/"app_bg.wasm",
+             "http://127.0.0.1:#{port}/app_bg.wasm"
+      assert_equal "\x00asm".b, (testpath/"app_bg.wasm").binread(4)
+    end
   end
 end
