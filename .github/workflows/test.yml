@@ -1,9 +1,12 @@
 name: Test opencode 2.6.4 formula
 
 on:
-  push:
-    branches: [main]
+  pull_request:
   workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 env:
   HOMEBREW_DEVELOPER: "1"
@@ -12,6 +15,7 @@ env:
   HOMEBREW_NO_INSTALL_FROM_API: "1"
   HOMEBREW_NO_BUILD_ERROR_ISSUES: "1"
   HOMEBREW_NO_ANALYTICS: "1"
+  FORMULA_REF: ${{ github.event.pull_request.head.sha || github.sha }}
 
 jobs:
   syntax:
@@ -32,7 +36,7 @@ jobs:
           core_repo="$(brew --repository homebrew/core)"
           git -C "$core_repo" config user.name "CI Test"
           git -C "$core_repo" config user.email "ci@example.invalid"
-          curl -fsSL "https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/${GITHUB_SHA}/Formula/o/opencode.rb" \
+          curl -fsSL "https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/${FORMULA_REF}/Formula/o/opencode.rb" \
             -o "$core_repo/Formula/o/opencode.rb"
           git -C "$core_repo" add Formula/o/opencode.rb
           git -C "$core_repo" commit -m "opencode 2.6.4"
@@ -80,7 +84,7 @@ jobs:
           core_repo="$(brew --repository homebrew/core)"
           git -C "$core_repo" config user.name "CI Test"
           git -C "$core_repo" config user.email "ci@example.invalid"
-          curl -fsSL "https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/${GITHUB_SHA}/Formula/o/opencode.rb" \
+          curl -fsSL "https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/${FORMULA_REF}/Formula/o/opencode.rb" \
             -o "$core_repo/Formula/o/opencode.rb"
           git -C "$core_repo" add Formula/o/opencode.rb
           git -C "$core_repo" commit -m "opencode 2.6.4"
