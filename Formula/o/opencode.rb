@@ -157,8 +157,7 @@ class Opencode < Formula
                "-Demit-xcframework=false",
                "-Demit-themes=false",
                "--prefix", ghostty_vt_prefix,
-               "--cache-dir", buildpath/"ghostty-vt-local-cache",
-               "--system", ghostty_vt_cache/"p"
+               "--cache-dir", buildpath/"ghostty-vt-local-cache"
       end
     end
     ghostty_vt_lib = ghostty_vt_prefix/"lib/libghostty-vt.a"
