@@ -242,6 +242,8 @@ class Opencode < Formula
     web_env = wasm_env.merge(
       "CARGO_ENCODED_RUSTFLAGS" => base_wasm_flags.join("\x1f"),
       "CARGO_INCREMENTAL"       => "0",
+      # Prevent `scripts/web.ps1` from writing outside Homebrew's build sandbox when run in GitHub Actions.
+      "GITHUB_STEP_SUMMARY"     => nil,
       "RUNE_CLI"                => rune_cli_root/"bin/rune",
       "MERMAID_WASM"            => mermaid_wasm,
       "SPELL_WASM"              => spell_wasm,
