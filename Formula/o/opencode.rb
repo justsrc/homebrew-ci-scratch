@@ -103,7 +103,10 @@ class Opencode < Formula
     (buildpath/"ghostty-vt").install resource("ghostty-vt")
     cd "ghostty-vt" do
       with_env(ZIG_GLOBAL_CACHE_DIR: buildpath/"ghostty-vt-zig-cache") do
-        system formula_opt_bin("zig")/"zig", "fetch", resource("arocc").cached_download
+        # Zig 0.17's `zig fetch <tarball>` mis-packs the temp dir, so pass the extracted root directory.
+        resource("arocc").stage do
+          system formula_opt_bin("zig")/"zig", "fetch", "."
+        end
         system formula_opt_bin("zig")/"zig", "build", "--fetch=all"
       end
     end
