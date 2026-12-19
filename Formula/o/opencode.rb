@@ -58,6 +58,19 @@ class Opencode < Formula
     end
   end
 
+  # Ghostty's `translate_c` dependency pins `arocc` on codeberg.org, which fails under Zig's fetcher.
+  # Mirror upstream's `prefetch_arocc` workaround using the GitHub archive.
+  resource "arocc" do
+    url "https://github.com/Vexu/arocc/archive/d0c8c4d9c55daa7ef6e40cf0f630a5b5e900989b.tar.gz"
+    version "d0c8c4d9c55daa7ef6e40cf0f630a5b5e900989b"
+    sha256 "423d54bb68d08b457459e9467832ddf8049611563ebb0fef9867e13d94513d98"
+
+    livecheck do
+      url "https://raw.githubusercontent.com/anomalyco/opencode/refs/tags/v#{LATEST_VERSION}/packages/desktop/crates/terminal/build.rs"
+      regex(/AROCC_GITHUB.*?#(\h{40})"/i)
+    end
+  end
+
   resource "rune" do
     url "https://github.com/anomalyco/rune/archive/0762f0724dee1661040455f44d7d7178e71410d8.tar.gz"
     version "0762f0724dee1661040455f44d7d7178e71410d8"
@@ -90,6 +103,7 @@ class Opencode < Formula
     (buildpath/"ghostty-vt").install resource("ghostty-vt")
     cd "ghostty-vt" do
       with_env(ZIG_GLOBAL_CACHE_DIR: buildpath/"ghostty-vt-zig-cache") do
+        system formula_opt_bin("zig")/"zig", "fetch", resource("arocc").cached_download
         system formula_opt_bin("zig")/"zig", "build", "--fetch=all"
       end
     end
