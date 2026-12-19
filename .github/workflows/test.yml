@@ -12,7 +12,6 @@ env:
   HOMEBREW_DEVELOPER: "1"
   HOMEBREW_GITHUB_ACTIONS: "1"
   HOMEBREW_NO_AUTO_UPDATE: "1"
-  HOMEBREW_NO_INSTALL_FROM_API: "1"
   HOMEBREW_NO_BUILD_ERROR_ISSUES: "1"
   HOMEBREW_NO_ANALYTICS: "1"
   FORMULA_REF: ${{ github.event.pull_request.head.sha || github.sha }}
@@ -42,13 +41,18 @@ jobs:
           git -C "$core_repo" commit -m "opencode 2.6.4"
 
       - name: Style check
-        run: brew style --formula opencode
+        run: HOMEBREW_NO_INSTALL_FROM_API=1 brew style --formula opencode
 
       - name: Livecheck (including resources)
-        run: brew livecheck --resources --formula opencode
+        run: HOMEBREW_NO_INSTALL_FROM_API=1 brew livecheck --resources --formula opencode
 
       - name: Audit (strict, online)
-        run: brew audit --strict --online --git --skip-style opencode
+        run: |
+          # Audit currently requires `compatibility_version 1` on `powershell`
+          # (a separate prerequisite PR in Homebrew/homebrew-core).
+          core_repo="$(brew --repository homebrew/core)"
+          sed -i '/^  license "MIT"$/a\  compatibility_version 1' "$core_repo/Formula/p/powershell.rb"
+          HOMEBREW_NO_INSTALL_FROM_API=1 brew audit --strict --online --git --skip-style opencode
 
   build:
     needs: syntax
@@ -90,10 +94,10 @@ jobs:
           git -C "$core_repo" commit -m "opencode 2.6.4"
 
       - name: Install build dependencies
-        run: brew install --only-dependencies --formula opencode
+        run: HOMEBREW_NO_INSTALL_FROM_API=1 brew install --only-dependencies --formula opencode
 
       - name: Build from source
-        run: brew install --formula --build-from-source --verbose opencode
+        run: HOMEBREW_NO_INSTALL_FROM_API=1 brew install --formula --build-from-source --verbose opencode
 
       - name: Run brew test
-        run: brew test --verbose opencode
+        run: HOMEBREW_NO_INSTALL_FROM_API=1 brew test --verbose opencode
