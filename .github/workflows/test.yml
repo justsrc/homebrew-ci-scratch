@@ -1,4 +1,4 @@
-name: Test opencode 2.6.4 formula
+name: Test opencode 2.6.6 formula
 
 on:
   pull_request:
@@ -38,7 +38,7 @@ jobs:
           curl -fsSL "https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/${FORMULA_REF}/Formula/o/opencode.rb" \
             -o "$core_repo/Formula/o/opencode.rb"
           git -C "$core_repo" add Formula/o/opencode.rb
-          git -C "$core_repo" commit -m "opencode 2.6.4"
+          git -C "$core_repo" commit -m "opencode 2.6.6"
 
       - name: Style check
         run: HOMEBREW_NO_INSTALL_FROM_API=1 brew style --formula opencode
@@ -91,7 +91,7 @@ jobs:
           curl -fsSL "https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/${FORMULA_REF}/Formula/o/opencode.rb" \
             -o "$core_repo/Formula/o/opencode.rb"
           git -C "$core_repo" add Formula/o/opencode.rb
-          git -C "$core_repo" commit -m "opencode 2.6.4"
+          git -C "$core_repo" commit -m "opencode 2.6.6"
 
       - name: Install build dependencies
         run: HOMEBREW_NO_INSTALL_FROM_API=1 brew install --only-dependencies --formula opencode

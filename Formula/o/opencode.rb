@@ -1,8 +1,8 @@
 class Opencode < Formula
   desc "AI coding agent, built for the terminal"
   homepage "https://opencode.ai"
-  url "https://github.com/anomalyco/opencode/archive/refs/tags/v2.6.4.tar.gz"
-  sha256 "a0bbd1d6f098793f713d7413e2ede9b6ed44099ca724e182f70c007c64a94bf1"
+  url "https://github.com/anomalyco/opencode/archive/refs/tags/v2.6.6.tar.gz"
+  sha256 "fa288235fea6b2f9c3d0dd0247ce2fec169098383017a6c1ef7fb341f4060372"
   license "MIT"
 
   livecheck do
@@ -72,9 +72,9 @@ class Opencode < Formula
   end
 
   resource "rune" do
-    url "https://github.com/anomalyco/rune/archive/0762f0724dee1661040455f44d7d7178e71410d8.tar.gz"
-    version "0762f0724dee1661040455f44d7d7178e71410d8"
-    sha256 "ae2991b7e3e661edbf6dd746748c562112e90b280d9bb598905eca15c2eeac63"
+    url "https://github.com/anomalyco/rune/archive/be9106a4ece0e1b6c0dcfface706f5f8272f8732.tar.gz"
+    version "be9106a4ece0e1b6c0dcfface706f5f8272f8732"
+    sha256 "7c47badbeb5ff774e5c3e3193ec0bdb2a954336bb653c731a5894974e79d143b"
 
     livecheck do
       url "https://raw.githubusercontent.com/anomalyco/opencode/refs/tags/v#{LATEST_VERSION}/packages/desktop/Cargo.toml"
@@ -242,8 +242,6 @@ class Opencode < Formula
     web_env = wasm_env.merge(
       "CARGO_ENCODED_RUSTFLAGS" => base_wasm_flags.join("\x1f"),
       "CARGO_INCREMENTAL"       => "0",
-      # Prevent `scripts/web.ps1` from writing outside Homebrew's build sandbox when run in GitHub Actions.
-      "GITHUB_STEP_SUMMARY"     => nil,
       "RUNE_CLI"                => rune_cli_root/"bin/rune",
       "MERMAID_WASM"            => mermaid_wasm,
       "SPELL_WASM"              => spell_wasm,
@@ -251,11 +249,6 @@ class Opencode < Formula
       "WASM_OPT"                => wasm_opt,
     )
     cd "packages/desktop" do
-      # Cargo 1.100 changed its internal build-dir layout; match package_id + web-plugins instead of old out_dir path.
-      inreplace "scripts/web.ps1",
-                /\(\[string\]\$msg\.out_dir -match '[^']*out\$'\)/,
-                "([string]$msg.package_id -match 'opencode-desktop' -and " \
-                "(Test-Path (Join-Path $msg.out_dir 'web-plugins/index.json')))"
       with_env(web_env) do
         system "pwsh", "scripts/web.ps1", "-NoServe", "-Out", web_dir
       end
