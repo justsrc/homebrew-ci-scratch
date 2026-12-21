@@ -34,6 +34,9 @@ jobs:
           core: true
           cask: false
 
+      - name: Use the staged homebrew-core formula
+        run: echo "HOMEBREW_NO_INSTALL_FROM_API=1" >> "$GITHUB_ENV"
+
       - name: Stage formula and patch removal in homebrew-core
         run: |
           core_repo="$(brew --repository homebrew/core)"
@@ -44,6 +47,9 @@ jobs:
           git -C "$core_repo" add Formula/b/bun.rb
           git -C "$core_repo" rm Patches/bun/rust-1.100.0.diff
           git -C "$core_repo" commit -m "bun 1.5.0"
+          formula_version="$(brew info --json=v2 bun | ruby -rjson -e 'print JSON.parse(STDIN.read).fetch("formulae").first.fetch("versions").fetch("stable")')"
+          echo "Resolved bun version: $formula_version"
+          test "$formula_version" = "1.5.0"
 
       - name: Style check
         run: brew style --formula bun
@@ -83,6 +89,9 @@ jobs:
           core: true
           cask: false
 
+      - name: Use the staged homebrew-core formula
+        run: echo "HOMEBREW_NO_INSTALL_FROM_API=1" >> "$GITHUB_ENV"
+
       - name: Stage formula and patch removal in homebrew-core
         run: |
           core_repo="$(brew --repository homebrew/core)"
@@ -93,6 +102,9 @@ jobs:
           git -C "$core_repo" add Formula/b/bun.rb
           git -C "$core_repo" rm Patches/bun/rust-1.100.0.diff
           git -C "$core_repo" commit -m "bun 1.5.0"
+          formula_version="$(brew info --json=v2 bun | ruby -rjson -e 'print JSON.parse(STDIN.read).fetch("formulae").first.fetch("versions").fetch("stable")')"
+          echo "Resolved bun version: $formula_version"
+          test "$formula_version" = "1.5.0"
 
       - name: Install build dependencies
         run: brew install --only-dependencies --formula bun
