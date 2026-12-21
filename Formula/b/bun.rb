@@ -156,6 +156,29 @@ class Bun < Formula
     # Rust 1.100 exposes AllocatorNightly through std::alloc.
     inreplace "src/bun_alloc/ast_alloc.rs", "impl core::alloc::AllocatorNightly",
               "impl std::alloc::AllocatorNightly"
+    # Rust 1.100 cannot keep the returned path-buffer borrow across loop iterations.
+    inreplace "src/bun_core/util.rs" do |s|
+      s.gsub!(
+        "fn check<'a>(buf: &'a mut PathBuffer, dir: &[u8], bin: &[u8]) -> Option<&'a ZStr> {",
+        "fn check(buf: &mut PathBuffer, dir: &[u8], bin: &[u8]) -> Option<usize> {",
+      )
+      s.gsub!(
+        "(crate::ffi::access(path.into(), libc::X_OK) == 0).then_some(path)",
+        "(crate::ffi::access(path.into(), libc::X_OK) == 0).then_some(n)",
+      )
+      s.gsub!(
+        "return check(buf, b\"\", bin);",
+        "return check(buf, b\"\", bin).map(|n| ZStr::nul_terminate(buf, n));",
+      )
+      s.gsub!(
+        "return check(buf, cwd, bin);",
+        "return check(buf, cwd, bin).map(|n| ZStr::nul_terminate(buf, n));",
+      )
+      s.gsub!(
+        "if let Some(found) = check(buf, dir, bin) {\n            return Some(found);\n        }",
+        "if let Some(n) = check(buf, dir, bin) {\n            return Some(ZStr::nul_terminate(buf, n));\n        }",
+      )
+    end
 
     ENV.prepend_path "PATH", buildpath/"bootstrap"
     ENV["BUN_BUILD_PREFETCH_DIR"] = buildpath/"bun-prefetch"
