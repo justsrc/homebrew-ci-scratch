@@ -96,7 +96,7 @@ class Bun < Formula
 
   def fetch
     resource("bootstrap").stage("bootstrap")
-    inreplace "scripts/prefetch-deps.ts", 'webkit: "prebuilt"', 'webkit: "local"'
+    # Keep GitHub's generated WebKit source archive out of prefetch; WebKit is shallow-cloned below.
     system "./bootstrap/bun", "scripts/prefetch-deps.ts", buildpath/"bun-prefetch"
     system "./bootstrap/bun", "install", "--frozen-lockfile", "--ignore-scripts"
     system "./bootstrap/bun", "install", "--frozen-lockfile", "--ignore-scripts", "--cwd=packages/bun-error"
