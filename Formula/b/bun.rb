@@ -150,6 +150,9 @@ class Bun < Formula
     if Hardware::CPU.intel?
       inreplace "scripts/build/flags.ts", "-march=nehalem", ENV["HOMEBREW_OPTFLAGS"].to_s
     end
+    # Bun 1.5 uses nightly-only optimize attributes; enable them with stable Rust.
+    inreplace "src/sort/lib.rs", "//! Sorts that are compiled once",
+              "#![feature(optimize_attribute)]\n//! Sorts that are compiled once"
 
     ENV.prepend_path "PATH", buildpath/"bootstrap"
     ENV["BUN_BUILD_PREFETCH_DIR"] = buildpath/"bun-prefetch"
