@@ -96,7 +96,9 @@ class Bun < Formula
 
   def fetch
     resource("bootstrap").stage("bootstrap")
-    # Keep GitHub's generated WebKit source archive out of prefetch; WebKit is shallow-cloned below.
+    # WebKit is shallow-cloned below; skip prefetching prebuilt tarballs or broken source archives.
+    inreplace "scripts/prefetch-deps.ts", "for (const dep of allDeps) {",
+              'for (const dep of allDeps) { if (dep.name === "WebKit") continue;'
     system "./bootstrap/bun", "scripts/prefetch-deps.ts", buildpath/"bun-prefetch"
     system "./bootstrap/bun", "install", "--frozen-lockfile", "--ignore-scripts"
     system "./bootstrap/bun", "install", "--frozen-lockfile", "--ignore-scripts", "--cwd=packages/bun-error"
@@ -146,58 +148,58 @@ class Bun < Formula
     bootstrap_version = File.read("scripts/build/ci-images/spec.ts")[/^\s*bun: \{\n\s*version: "(\d+(?:\.\d+)+)"/m, 1]
     odie "Update bootstrap to #{bootstrap_version}" if resource("bootstrap").version != bootstrap_version
 
-    # The Linux arm64 Rust flag converter requires Bun's upstream armv8-a target.
+    # Upstream only allows building for specific microarchitectures they support
+    # so we need to patch build scripts to be compatible with our CPU targets
+    # as part of compilation occurs outside of our superenv.
     if Hardware::CPU.intel?
-      inreplace "scripts/build/flags.ts", "-march=nehalem", ENV["HOMEBREW_OPTFLAGS"].to_s
+      optflags = ENV["HOMEBREW_OPTFLAGS"]
+      inreplace "scripts/build/flags.ts", "-march=nehalem", optflags if optflags.present?
+    elsif OS.linux? && Hardware::CPU.arm64?
+      optflags = ENV["HOMEBREW_OPTFLAGS"]
+      optflags = "-mcpu=native" if optflags == "-march=native"
+      inreplace "scripts/build/flags.ts", 'flag: "-march=armv8-a+crc"', "flag: \"#{optflags}\"" if optflags.present?
     end
-    # Bun 1.5 uses nightly-only optimize attributes; enable them with stable Rust.
-    inreplace "src/sort/lib.rs", "//! Sorts that are compiled once",
-              "#![feature(optimize_attribute)]\n//! Sorts that are compiled once"
-    # Rust 1.100 exposes AllocatorNightly through std::alloc.
+
+    # Compatibility fixes for building Bun 1.5 with stable Rust 1.100 (`RUSTC_BOOTSTRAP=1`).
+    inreplace "scripts/build/rust.ts",
+              "const rustflags: string[] = [];\n  // Match",
+              "const rustflags: string[] = [\"-Zpolonius=next\"];\n  // Match"
+    %w[
+      aot archive ast bundler css format js_parser lint lint/driver resolver
+      runtime sema/driver sort zip
+    ].each do |crate|
+      inreplace "src/#{crate}/lib.rs", /\A/, "#![feature(optimize_attribute)]\n"
+    end
+    inreplace "src/react_compiler/lib.rs", /\A/, "#![feature(allocator_ext)]\n"
     inreplace "src/bun_alloc/ast_alloc.rs", "impl core::alloc::AllocatorNightly",
               "impl std::alloc::AllocatorNightly"
-    # Rust 1.100 cannot keep the returned path-buffer borrow across loop iterations.
-    inreplace "src/bun_core/util.rs" do |s|
-      s.gsub!(
-        "fn check<'a>(buf: &'a mut PathBuffer, dir: &[u8], bin: &[u8]) -> Option<&'a ZStr> {",
-        "fn check(buf: &mut PathBuffer, dir: &[u8], bin: &[u8]) -> Option<usize> {",
-      )
-      s.gsub!(
-        "(crate::ffi::access(path.into(), libc::X_OK) == 0).then_some(path)",
-        "(crate::ffi::access(path.into(), libc::X_OK) == 0).then_some(n)",
-      )
-      s.gsub!(
-        "return check(buf, b\"\", bin);",
-        "return check(buf, b\"\", bin).map(|n| ZStr::nul_terminate(buf, n));",
-      )
-      s.gsub!(
-        "return check(buf, cwd, bin);",
-        "return check(buf, cwd, bin).map(|n| ZStr::nul_terminate(buf, n));",
-      )
-      s.gsub!(
-        "if let Some(found) = check(buf, dir, bin) {\n            return Some(found);\n        }",
-        "if let Some(n) = check(buf, dir, bin) {\n            return Some(ZStr::nul_terminate(buf, n));\n        }",
-      )
+    type_of_check = [
+      "        assert!(",
+      "            matches!(type_info::Type::of::<T>().kind, type_info::TypeKind::Struct),",
+      '            "MultiArrayList<T>: T must be a struct with named fields",',
+      "        );",
+    ].join("\n")
+    inreplace "src/collections/multi_array_list.rs", type_of_check, ""
+    inreplace "src/crash_handler/lib.rs" do |s|
+      s.gsub! "#![cfg_attr(any(not(windows), debug_assertions), feature(core_intrinsics))]",
+              "#![cfg_attr(all(windows, debug_assertions), feature(core_intrinsics))]\n" \
+              "#![cfg_attr(not(windows), feature(abort_immediate))]"
+      s.gsub! "core::intrinsics::abort_immediate();", "core::process::abort_immediate();"
     end
-    # Find occupied slots before taking the mutable entry borrow for Rust 1.100.
-    inreplace "src/collections/zig_hash_map.rs" do |s|
-      s.gsub!(
-        "let mut first_tombstone_idx = cap; // invalid sentinel",
-        "let mut first_tombstone_idx = cap; // invalid sentinel\n        let mut occupied_idx = None;",
-      )
-      s.gsub!(
-        "if let Some((k, value)) = &mut self.slots[idx] {",
-        "if let Some((k, _value)) = &self.slots[idx] {",
-      )
-      s.gsub!(
-        "return MapEntry::Occupied(OccupiedEntry { value });",
-        "occupied_idx = Some(idx);\n                        break;",
-      )
-      s.gsub!(
-        "        if first_tombstone_idx < cap {",
-        "        if let Some(idx) = occupied_idx {\n            let value = &mut self.slots[idx].as_mut().unwrap().1;\n            return MapEntry::Occupied(OccupiedEntry { value });\n        }\n        if first_tombstone_idx < cap {",
-      )
+    inreplace "src/lsquic_sys/lib.rs", "self.engine().map_or(0, lsquic_engine_conn_count)",
+              "self.engine().map_or(0, |e| lsquic_engine_conn_count(e))"
+    inreplace "src/uws_sys/socket.rs" do |s|
+      s.gsub! "self.with_open_ssl(crate::ssl::us_ssl_socket_verify_error_from_ssl)",
+              "self.with_open_ssl(|ssl| crate::ssl::us_ssl_socket_verify_error_from_ssl(ssl))"
+      s.gsub! "self.with_open_ssl(crate::ssl::us_ssl_set_inline_reject);",
+              "self.with_open_ssl(|ssl| crate::ssl::us_ssl_set_inline_reject(ssl));"
     end
+    inreplace "src/runtime/test_runner/expect_deferred.rs",
+              ".is_some_and(ExpectDeferred__isHandled);",
+              ".is_some_and(|v| ExpectDeferred__isHandled(v));"
+    inreplace "src/runtime/test_runner/timers/FakeTimers.rs",
+              ".unwrap_or_else(JSMock__getCurrentUnixTimeMs),",
+              ".unwrap_or_else(|| JSMock__getCurrentUnixTimeMs()),"
 
     ENV.prepend_path "PATH", buildpath/"bootstrap"
     ENV["BUN_BUILD_PREFETCH_DIR"] = buildpath/"bun-prefetch"
