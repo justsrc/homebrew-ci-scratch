@@ -146,13 +146,9 @@ class Bun < Formula
     bootstrap_version = File.read("scripts/build/ci-images/spec.ts")[/^\s*bun: \{\n\s*version: "(\d+(?:\.\d+)+)"/m, 1]
     odie "Update bootstrap to #{bootstrap_version}" if resource("bootstrap").version != bootstrap_version
 
-    # Upstream only allows building for specific microarchitectures they support
-    # so we need to patch build scripts to be compatible with our CPU targets
-    # as part of compilation occurs outside of our superenv.
+    # The Linux arm64 Rust flag converter requires Bun's upstream armv8-a target.
     if Hardware::CPU.intel?
       inreplace "scripts/build/flags.ts", "-march=nehalem", ENV["HOMEBREW_OPTFLAGS"].to_s
-    elsif OS.linux? && Hardware::CPU.arm64?
-      inreplace "scripts/build/flags.ts", "-march=armv8-a+crc", ENV["HOMEBREW_OPTFLAGS"].to_s
     end
 
     ENV.prepend_path "PATH", buildpath/"bootstrap"
