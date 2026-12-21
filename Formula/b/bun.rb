@@ -153,6 +153,9 @@ class Bun < Formula
     # Bun 1.5 uses nightly-only optimize attributes; enable them with stable Rust.
     inreplace "src/sort/lib.rs", "//! Sorts that are compiled once",
               "#![feature(optimize_attribute)]\n//! Sorts that are compiled once"
+    # Rust 1.100 exposes AllocatorNightly through std::alloc.
+    inreplace "src/bun_alloc/ast_alloc.rs", "impl core::alloc::AllocatorNightly",
+              "impl std::alloc::AllocatorNightly"
 
     ENV.prepend_path "PATH", buildpath/"bootstrap"
     ENV["BUN_BUILD_PREFETCH_DIR"] = buildpath/"bun-prefetch"
