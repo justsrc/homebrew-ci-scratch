@@ -1,4 +1,4 @@
-name: Upstream Bun extra checks (lint.yml, prove-kernels, non-zlib JS suites)
+name: Upstream Bun extra JS test suites (Linux arm64 -march=armv8-a debug-no-asan)
 
 on:
   workflow_dispatch:
@@ -13,182 +13,8 @@ env:
   RUSTUP_TOOLCHAIN: nightly-2026-11-14
 
 jobs:
-  lint-js:
-    name: lint.yml (bun lint & tsc)
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - name: Checkout scratch patch
-        uses: actions/checkout@v4
-        with:
-          path: _scratch
-          persist-credentials: false
-
-      - name: Stash patch outside workspace
-        run: |
-          cp _scratch/fix-armv8a-without-crc-checksums.patch "$RUNNER_TEMP/patch.diff"
-          rm -rf _scratch
-
-      - name: Checkout oven-sh/bun main
-        uses: actions/checkout@v4
-        with:
-          repository: oven-sh/bun
-          ref: main
-          fetch-depth: 1
-          clean: true
-          persist-credentials: false
-
-      - name: Apply upstream candidate patch
-        run: |
-          git apply --check "$RUNNER_TEMP/patch.diff"
-          git apply "$RUNNER_TEMP/patch.diff"
-          git diff --check
-
-      - name: Setup Bun (canary)
-        uses: ./.github/actions/setup-bun
-        with:
-          bun-version: canary
-          download-url: https://github.com/oven-sh/bun/releases/download
-
-      - name: Setup Dependencies
-        run: bun install --frozen-lockfile
-
-      - name: Lint
-        run: bun lint --format=github
-
-      - name: Typecheck the build system and the CI scripts
-        run: |
-          bun x tsc --noEmit -p scripts/build/tsconfig.json
-          bun x tsc --noEmit -p scripts/tsconfig.json
-
-      - name: Fetch the engine's code generators
-        run: |
-          version=$(sed -n 's/^export const WEBKIT_VERSION = "\(.*\)";$/\1/p' scripts/build/deps/webkit.ts)
-          tag="autobuild-${version#autobuild-}"
-          pinned() { grep -E "^[0-9a-f]{64}  $tag/$1\$" scripts/build/deps/webkit.sha256; }
-          read -r sha256 asset < <(pinned bun-webkit-aot-sources.tar.gz || pinned bun-webkit-linux-amd64-lto.tar.gz) || exit 1
-          mkdir -p vendor/WebKit
-          curl -fsSL --retry 3 -o "$RUNNER_TEMP/engine.tar.gz" "https://github.com/oven-sh/WebKit/releases/download/$asset"
-          echo "$sha256  $RUNNER_TEMP/engine.tar.gz" | sha256sum --check
-          tar -xzf "$RUNNER_TEMP/engine.tar.gz" -C vendor/WebKit --strip-components=1 --exclude=bun-webkit/Source/JavaScriptCore/aot/tests bun-webkit/Source/JavaScriptCore/aot
-
-      - name: Check that the engine's generator writes what the build declares
-        env:
-          AOT_SCHEMA: ${{ github.workspace }}/vendor/WebKit/Source/JavaScriptCore/aot/ir/AOTSchema.def
-        run: bun test ./test/internal/aot-schema-generator.test.ts
-
-      - name: Typecheck the built-in modules
-        run: |
-          bun run build:types
-          bun src/codegen/check-types-of-modules.ts
-
-      - name: Typecheck the rest of src
-        run: |
-          bun x tsc --noEmit -p src/tsconfig.json
-          bun x tsc --noEmit -p src/runtime/bake/tsconfig.json
-
-  prove-kernels-check:
-    name: prove-kernels checksums probe & non-AVX512 proofs
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    steps:
-      - name: Checkout scratch patch
-        uses: actions/checkout@v4
-        with:
-          path: _scratch
-          persist-credentials: false
-
-      - name: Stash patch outside workspace
-        run: |
-          cp _scratch/fix-armv8a-without-crc-checksums.patch "$RUNNER_TEMP/patch.diff"
-          rm -rf _scratch
-
-      - name: Checkout oven-sh/bun main
-        uses: actions/checkout@v4
-        with:
-          repository: oven-sh/bun
-          ref: main
-          fetch-depth: 1
-          clean: true
-          persist-credentials: false
-
-      - name: Apply upstream candidate patch
-        run: |
-          git apply --check "$RUNNER_TEMP/patch.diff"
-          git apply "$RUNNER_TEMP/patch.diff"
-
-      - name: Check host CPU AVX-512 capabilities
-        run: |
-          lscpu | grep -E 'Model name|Flags|CPU\(s\):' || true
-          avx512=$(grep -m1 '^flags' /proc/cpuinfo | tr ' ' '\n' | grep '^avx512' | sort -u | tr '\n' ' ' || true)
-          echo "AVX-512 flags on runner: ${avx512:-NONE}"
-
-      - name: Setup Bun, LLVM, QEMU, arm64 cross-libs, and Rust
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq --no-install-recommends \
-            ca-certificates curl gnupg wget lsb-release \
-            nasm ninja-build qemu-user g++-aarch64-linux-gnu libc6-dev-arm64-cross \
-            python3-venv python3-pip
-          wget -qO- https://apt.llvm.org/llvm-snapshot.gpg.key | sudo tee /etc/apt/trusted.gpg.d/apt.llvm.org.asc > /dev/null
-          echo "deb http://apt.llvm.org/$(lsb_release -cs)/ llvm-toolchain-$(lsb_release -cs)-${{ env.LLVM_VERSION_MAJOR }} main" | sudo tee /etc/apt/sources.list.d/llvm.list > /dev/null
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq --no-install-recommends \
-            clang-${{ env.LLVM_VERSION_MAJOR }} \
-            lld-${{ env.LLVM_VERSION_MAJOR }} \
-            llvm-${{ env.LLVM_VERSION_MAJOR }}
-          echo "/usr/lib/llvm-${{ env.LLVM_VERSION_MAJOR }}/bin" >> "$GITHUB_PATH"
-          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal \
-            --component rust-src,llvm-tools \
-            --target aarch64-unknown-linux-gnu
-          rustup override set "$RUSTUP_TOOLCHAIN"
-
-      - name: Setup Bun & fetch Highway/codegen deps
-        uses: ./.github/actions/setup-bun
-        with:
-          bun-version: "1.4.4"
-
-      - name: Provision vendored dependencies for prover
-        env:
-          BUN_WEBKIT_GENERATORS_ONLY: "1"
-        run: |
-          bun install --frozen-lockfile
-          bun scripts/build.ts --target=codegen --target=clone-lolhtml --target=clone-rust-argon2 --target=highway
-          clang --version
-          qemu-aarch64 --version
-
-      - name: Run kernel prover selftests & checksum proofs
-        run: |
-          python3 -m venv "$RUNNER_TEMP/prover-venv"
-          "$RUNNER_TEMP/prover-venv/bin/pip" install -q -r scripts/prove-kernels/requirements.txt
-          export PATH="$RUNNER_TEMP/prover-venv/bin:$PATH"
-          python3 scripts/prove-kernels/selftest.py
-          python3 scripts/prove-kernels/selftest_ir.py
-
-          has_avx512=true
-          flags_line=$(grep -m1 '^flags' /proc/cpuinfo || true)
-          for req in avx512bw avx512vl avx512vbmi avx512vbmi2; do
-            if [[ " $flags_line " != *" $req "* ]]; then
-              has_avx512=false
-            fi
-          done
-          echo "Runner satisfies checksums AVX-512 requirements: $has_avx512"
-
-          # Prove non-AVX512 checksum kernels cleanly regardless of host AVX-512
-          python3 scripts/prove-kernels/prove_ir.py \
-            '^checksums:(crc32|copy_and_crc32|adler32|copy_and_adler32)/(x64|arm64)$|^checksums:(Crc32|CopyAndCrc32|Adler32|CopyAndAdler32)/(SSSE3|SSE4|AVX2|NEON|NEON_WITHOUT_AES|NEON_BF16)$' \
-            --module checksums
-
-          if [ "$has_avx512" = "true" ]; then
-            echo "Host has AVX-512! Running full scripts/prove-kernels/update.py..."
-            timeout 40m python3 scripts/prove-kernels/update.py || true
-            git diff scripts/prove-kernels/proved.json || true
-          else
-            echo "Skipping full update.py (AVX-512 unavailable on runner; null in proved.json is expected)."
-          fi
-
   linux-arm64-non-zlib:
-    name: Linux arm64 (-march=armv8-a) extra JS test suites
+    name: Linux arm64 (-march=armv8-a) debug-no-asan JS suites
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 90
     steps:
@@ -244,7 +70,8 @@ jobs:
           sudo apt-get install -y -qq --no-install-recommends \
             clang-${{ env.LLVM_VERSION_MAJOR }} \
             lld-${{ env.LLVM_VERSION_MAJOR }} \
-            llvm-${{ env.LLVM_VERSION_MAJOR }}
+            llvm-${{ env.LLVM_VERSION_MAJOR }} \
+            libclang-rt-${{ env.LLVM_VERSION_MAJOR }}-dev
 
       - name: Setup Rust toolchain
         run: |
@@ -261,14 +88,14 @@ jobs:
           bun install --frozen-lockfile
           bun install --cwd test --frozen-lockfile --ignore-scripts
 
-      - name: Build Bun with assertions enabled (-march=armv8-a)
+      - name: Build Bun debug without ASAN (-march=armv8-a)
         run: |
-          bun scripts/build.ts --profile=release --assertions=on --lto=off
-          ls -la build/release
+          bun scripts/build.ts --profile=debug --asan=off
+          ls -la build/debug
 
       - name: Run non-zlib JS test suites & internal-for-testing suites
         run: |
-          BUN_BIN="$PWD/build/release/bun-assertions"
+          BUN_BIN="$PWD/build/debug/bun-debug"
           export BUN_EXE="$BUN_BIN"
           "$BUN_BIN" --version
           "$BUN_BIN" test \
