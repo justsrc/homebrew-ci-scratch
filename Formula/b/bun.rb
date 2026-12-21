@@ -125,10 +125,10 @@ class Bun < Formula
     # Performing a manual shallow git clone since a full clone of WebKit repo is ~18GB in size
     # and brew's unpack strategy will duplicate a resource requiring over 36GB of disk space.
     # This exceeds limit of GitHub-hosted runners. A shallow git clone is instead ~7GB.
-    webkit_version = File.read("scripts/build/deps/webkit.ts")[/WEBKIT_VERSION = "(\h+)"/i, 1]
+    webkit_version = File.read("scripts/build/deps/webkit.ts")[/WEBKIT_VERSION = "([^"]+)"/i, 1]
     odie "Unable to find WebKit version!" if webkit_version.blank?
     clone_args = %W[
-      --branch=autobuild-#{webkit_version}
+      --branch=#{webkit_version}
       --config=advice.detachedHead=false
       --config=core.fsmonitor=false
       --depth=1
