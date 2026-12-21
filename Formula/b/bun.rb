@@ -179,6 +179,25 @@ class Bun < Formula
         "if let Some(n) = check(buf, dir, bin) {\n            return Some(ZStr::nul_terminate(buf, n));\n        }",
       )
     end
+    # Find occupied slots before taking the mutable entry borrow for Rust 1.100.
+    inreplace "src/collections/zig_hash_map.rs" do |s|
+      s.gsub!(
+        "let mut first_tombstone_idx = cap; // invalid sentinel",
+        "let mut first_tombstone_idx = cap; // invalid sentinel\n        let mut occupied_idx = None;",
+      )
+      s.gsub!(
+        "if let Some((k, value)) = &mut self.slots[idx] {",
+        "if let Some((k, _value)) = &self.slots[idx] {",
+      )
+      s.gsub!(
+        "return MapEntry::Occupied(OccupiedEntry { value });",
+        "occupied_idx = Some(idx);\n                        break;",
+      )
+      s.gsub!(
+        "        if first_tombstone_idx < cap {",
+        "        if let Some(idx) = occupied_idx {\n            let value = &mut self.slots[idx].as_mut().unwrap().1;\n            return MapEntry::Occupied(OccupiedEntry { value });\n        }\n        if first_tombstone_idx < cap {",
+      )
+    end
 
     ENV.prepend_path "PATH", buildpath/"bootstrap"
     ENV["BUN_BUILD_PREFETCH_DIR"] = buildpath/"bun-prefetch"
