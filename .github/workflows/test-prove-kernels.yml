@@ -1,4 +1,4 @@
-name: Run prove-kernels checksums update on AVX-512 runner
+name: Run prove-kernels checksums proofs
 
 on:
   workflow_dispatch:
@@ -14,7 +14,7 @@ env:
 
 jobs:
   prove-kernels:
-    name: prove-kernels checksums (ubuntu-latest AVX-512)
+    name: prove-kernels checksums (ubuntu-latest)
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
@@ -43,17 +43,18 @@ jobs:
           git apply --check "$RUNNER_TEMP/patch.diff"
           git apply "$RUNNER_TEMP/patch.diff"
 
-      - name: Verify host CPU AVX-512 capabilities
+      - name: Check host CPU AVX-512 capabilities
+        id: cpu
         run: |
           lscpu | grep -E 'Model name|Flags|CPU\(s\):' || true
           flags_line=$(grep -m1 '^flags' /proc/cpuinfo || true)
+          has_avx512=true
           for req in avx512bw avx512vl avx512vbmi avx512vbmi2; do
             if [[ " $flags_line " != *" $req "* ]]; then
-              echo "Missing required CPU feature: $req"
-              exit 1
+              has_avx512=false
             fi
           done
-          echo "All required AVX-512 features present."
+          echo "has_avx512=$has_avx512" | tee -a "$GITHUB_OUTPUT"
 
       - name: Setup LLVM, QEMU, arm64 cross-libs, and Rust
         run: |
@@ -91,12 +92,24 @@ jobs:
           clang --version
           qemu-aarch64 --version
 
-      - name: Run scripts/prove-kernels/update.py
+      - name: Run kernel prover selftests & non-AVX512 checksum proofs
         env:
           BUN_CODEGEN_DIR: ${{ github.workspace }}/build/debug/codegen
         run: |
           python3 -m venv "$RUNNER_TEMP/prover-venv"
           "$RUNNER_TEMP/prover-venv/bin/pip" install -q -r scripts/prove-kernels/requirements.txt
+          export PATH="$RUNNER_TEMP/prover-venv/bin:$PATH"
+          python3 scripts/prove-kernels/selftest.py
+          python3 scripts/prove-kernels/selftest_ir.py
+          python3 scripts/prove-kernels/prove_ir.py \
+            '^checksums:(crc32|copy_and_crc32|adler32|copy_and_adler32)/(x64|arm64)$|^checksums:(Crc32|CopyAndCrc32|Adler32|CopyAndAdler32)/(SSSE3|SSE4|AVX2|NEON|NEON_WITHOUT_AES|NEON_BF16)$' \
+            --module checksums
+
+      - name: Run full scripts/prove-kernels/update.py if runner has AVX-512
+        if: steps.cpu.outputs.has_avx512 == 'true'
+        env:
+          BUN_CODEGEN_DIR: ${{ github.workspace }}/build/debug/codegen
+        run: |
           export PATH="$RUNNER_TEMP/prover-venv/bin:$PATH"
           python3 scripts/prove-kernels/update.py
           echo "=== Updated proved.json ==="
