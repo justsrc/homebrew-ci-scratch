@@ -1,0 +1,73 @@
+diff --git a/scripts/prove-kernels/proved.json b/scripts/prove-kernels/proved.json
+index b369a76..b4cf181 100644
+--- a/scripts/prove-kernels/proved.json
++++ b/scripts/prove-kernels/proved.json
+@@ -32,8 +32,8 @@
+     "src/brotli/transform.rs": "49a34d5d2d9def1d"
+   },
+   "checksums": {
+-    "src/highway/checksums.rs": "607a8f6898a67b24",
+-    "src/jsc/bindings/highway_checksums.cpp": "75f616e0ada4ca5a"
++    "src/highway/checksums.rs": null,
++    "src/jsc/bindings/highway_checksums.cpp": null
+   },
+   "deflate\\w*": {
+     "src/highway/deflate.rs": "1dd25cea4a78b7b5",
+diff --git a/src/highway/checksums.rs b/src/highway/checksums.rs
+index 3ca4647..2bca3b3 100644
+--- a/src/highway/checksums.rs
++++ b/src/highway/checksums.rs
+@@ -110,7 +110,7 @@ fn crc32_without_kernel(state: u32, bytes: &[u8]) -> u32 {
+ /// From what the kernel returned.
+ #[inline(always)]
+ fn finish_crc32(state: u64, crc: u32, bytes: &[u8]) -> u32 {
+-    if cfg!(target_arch = "x86_64") && state > u64::from(u32::MAX) {
++    if state > u64::from(u32::MAX) {
+         return !crc32_without_kernel(!crc, bytes);
+     }
+     !(state as u32)
+diff --git a/src/jsc/bindings/highway_checksums.cpp b/src/jsc/bindings/highway_checksums.cpp
+index cd9e4e1..cc41617 100644
+--- a/src/jsc/bindings/highway_checksums.cpp
++++ b/src/jsc/bindings/highway_checksums.cpp
+@@ -89,12 +89,14 @@ static HWY_INLINE auto CombineBlocks(D d, hn::Vec<D> v, Combine combine)
+     }
+ }
+ 
+-#if HWY_TARGET == HWY_SSSE3
++#if HWY_TARGET == HWY_SSSE3 || (HWY_ARCH_ARM_A64 && !defined(__ARM_FEATURE_CRC32))
+ 
+ template<bool kCopies>
+ static HWY_INLINE uint64_t Crc32Of(uint32_t, Input<kCopies> input, size_t len)
+ {
+-    if constexpr (kCopies) hwy::CopyBytes(input.bytes, input.copy, len);
++    if constexpr (kCopies) {
++        if (len != 0) hwy::CopyBytes(input.bytes, input.copy, len);
++    }
+     return UINT64_MAX;
+ }
+ 
+@@ -651,7 +653,7 @@ static Function OrWider(Function chosen, Function avx2, Function avx3, Function
+ #define DISPATCH_CRC32 BUN_HWY_DISPATCH
+ #endif
+ 
+-// On x64 `len` is at least 4, and more than 32 bits are returned if the CPU has no instruction for it.
++// On x64 `len` is at least 4. More than 32 bits are returned if the CPU or build has no instruction for it.
+ extern "C" uint64_t highway_crc32(uint32_t state, const uint8_t* bytes, size_t len)
+ {
+     return DISPATCH_CRC32(Crc32)(state, bytes, len);
+diff --git a/src/zlib/tests/kernels.rs b/src/zlib/tests/kernels.rs
+index c119d75..226bb5d 100644
+--- a/src/zlib/tests/kernels.rs
++++ b/src/zlib/tests/kernels.rs
+@@ -12,8 +12,8 @@ use crate::plain;
+ #[unsafe(no_mangle)]
+ unsafe extern "C" fn highway_crc32(state: u32, bytes: *const u8, len: usize) -> u64 {
+     assert!(len >= 4 || !cfg!(target_arch = "x86_64"));
+-    if cfg!(target_arch = "x86_64") && state % 2 == 0 {
+-        // As on a CPU that has no instruction for it.
++    if state % 2 == 0 {
++        // As on a CPU or build that has no instruction for it.
+         return u64::MAX;
+     }
+     // SAFETY: the caller passes a slice.
