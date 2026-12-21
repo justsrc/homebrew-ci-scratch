@@ -151,10 +151,6 @@ class Bun < Formula
     # as part of compilation occurs outside of our superenv.
     if Hardware::CPU.intel?
       inreplace "scripts/build/flags.ts", "-march=nehalem", ENV["HOMEBREW_OPTFLAGS"].to_s
-      # 1.4.1 raised libspng's x64 SIMD floor from SSE2 to SSE4.1 to match the
-      # nehalem target replaced above. Our baseline has no SSE4.1, and the
-      # defilter paths are `always_inline`, so drop back to the 1.4.0 level.
-      inreplace "scripts/build/deps/libspng.ts", "{ SPNG_SSE: 4 }", "{ SPNG_SSE: 1 }"
     elsif OS.linux? && Hardware::CPU.arm64?
       inreplace "scripts/build/flags.ts", "-march=armv8-a+crc", ENV["HOMEBREW_OPTFLAGS"].to_s
     end
