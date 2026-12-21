@@ -1,0 +1,104 @@
+name: Test bun 1.5.0 formula
+
+on:
+  pull_request:
+    paths:
+      - Formula/b/bun.rb
+      - .github/workflows/test-bun.yml
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  HOMEBREW_DEVELOPER: "1"
+  HOMEBREW_GITHUB_ACTIONS: "1"
+  HOMEBREW_NO_AUTO_UPDATE: "1"
+  HOMEBREW_NO_INSTALL_FROM_API: "1"
+  HOMEBREW_NO_BUILD_ERROR_ISSUES: "1"
+  HOMEBREW_NO_ANALYTICS: "1"
+  FORMULA_REF: ${{ github.event.pull_request.head.sha || github.sha }}
+
+jobs:
+  syntax:
+    name: Syntax, livecheck, and audit
+    runs-on: ubuntu-24.04
+    container:
+      image: ghcr.io/homebrew/brew:main
+    timeout-minutes: 15
+    steps:
+      - name: Set up Homebrew
+        uses: Homebrew/actions/setup-homebrew@0b16b605ebbe8881267b416ec353d8c56db035f2 # 2026.12.16.1
+        with:
+          core: true
+          cask: false
+
+      - name: Stage formula and patch removal in homebrew-core
+        run: |
+          core_repo="$(brew --repository homebrew/core)"
+          git -C "$core_repo" config user.name "CI Test"
+          git -C "$core_repo" config user.email "ci@example.invalid"
+          curl -fsSL "https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/${FORMULA_REF}/Formula/b/bun.rb" \
+            -o "$core_repo/Formula/b/bun.rb"
+          git -C "$core_repo" add Formula/b/bun.rb
+          git -C "$core_repo" rm Patches/bun/rust-1.100.0.diff
+          git -C "$core_repo" commit -m "bun 1.5.0"
+
+      - name: Style check
+        run: brew style --formula bun
+
+      - name: Livecheck (including resources)
+        run: brew livecheck --resources --formula bun
+
+      - name: Audit (strict, online)
+        run: brew audit --strict --online --git --skip-style bun
+
+  build:
+    needs: syntax
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.runner }}
+    container: ${{ matrix.container }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Linux x86_64
+            runner: ubuntu-24.04
+            container: ghcr.io/homebrew/brew:main
+          - name: Linux arm64
+            runner: ubuntu-24.04-arm
+            container: ghcr.io/homebrew/brew:main
+          - name: macOS 15-arm64
+            runner: macos-15
+          - name: macOS 26-arm64
+            runner: macos-26
+          - name: macOS 27-arm64
+            runner: xcode-27
+    steps:
+      - name: Set up Homebrew
+        uses: Homebrew/actions/setup-homebrew@0b16b605ebbe8881267b416ec353d8c56db035f2 # 2026.12.16.1
+        with:
+          core: true
+          cask: false
+
+      - name: Stage formula and patch removal in homebrew-core
+        run: |
+          core_repo="$(brew --repository homebrew/core)"
+          git -C "$core_repo" config user.name "CI Test"
+          git -C "$core_repo" config user.email "ci@example.invalid"
+          curl -fsSL "https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/${FORMULA_REF}/Formula/b/bun.rb" \
+            -o "$core_repo/Formula/b/bun.rb"
+          git -C "$core_repo" add Formula/b/bun.rb
+          git -C "$core_repo" rm Patches/bun/rust-1.100.0.diff
+          git -C "$core_repo" commit -m "bun 1.5.0"
+
+      - name: Install build dependencies
+        run: brew install --only-dependencies --formula bun
+
+      - name: Build from source
+        run: brew install --formula --build-from-source --verbose bun
+
+      - name: Run brew test
+        run: brew test --verbose bun
