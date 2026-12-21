@@ -2,6 +2,8 @@ name: Test opencode 2.6.4 formula
 
 on:
   pull_request:
+    paths:
+      - Formula/o/opencode.rb
   workflow_dispatch:
 
 concurrency:
