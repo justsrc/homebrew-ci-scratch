@@ -101,7 +101,7 @@ class Opencode < Formula
 
     (buildpath/"ghostty-vt").install resource("ghostty-vt")
     cd "ghostty-vt" do
-      with_env(ZIG_GLOBAL_CACHE_DIR: buildpath/"ghostty-vt-zig-cache") do
+      with_env(ZIG_GLOBAL_CACHE_DIR: buildpath/"ghostty-vt-cache/zig-pkg-cache") do
         # Zig 0.17's `zig fetch <tarball>` mis-packs the temp dir, so pass the extracted root directory.
         resource("arocc").stage do
           system formula_opt_bin("zig")/"zig", "fetch", "."
@@ -139,27 +139,6 @@ class Opencode < Formula
       system "cargo", "install", *std_cargo_args(path: "packages/process-daemon", root: buildpath/"opencode-pty")
     end
 
-    # Build libghostty-vt for the Rune Web terminal guest using Zig 0.17 offline
-    ghostty_vt_prefix = buildpath/"ghostty-vt-out"
-    ghostty_vt_rev = resource("ghostty-vt").version.to_s[0, 7]
-    cd "ghostty-vt" do
-      with_env(ZIG_GLOBAL_CACHE_DIR: buildpath/"ghostty-vt-zig-cache") do
-        system formula_opt_bin("zig")/"zig", "build",
-               "-Demit-lib-vt=true",
-               "-Doptimize=ReleaseSmall",
-               "-Dsimd=false",
-               "-Dtarget=wasm32-freestanding",
-               "-Dcpu=baseline",
-               "-Dversion-string=1.4.0-main+#{ghostty_vt_rev}",
-               "-Dapp-runtime=none",
-               "-Demit-xcframework=false",
-               "-Demit-themes=false",
-               "--prefix", ghostty_vt_prefix,
-               "--cache-dir", buildpath/"ghostty-vt-local-cache"
-      end
-    end
-    ghostty_vt_lib = ghostty_vt_prefix/"lib/libghostty-vt.a"
-
     resource("wasm-bindgen").stage do
       system "cargo", "install", *std_cargo_args(root: buildpath/"wasm-bindgen")
     end
@@ -196,7 +175,15 @@ class Opencode < Formula
       target_dir = buildpath/"#{key}-target"
       out_wasm = buildpath/bin_name.tr("_", "-")
       rustflags = [*base_wasm_flags, "-C", "link-arg=--max-memory=#{max_mem}"].join("\x1f")
-      with_env(wasm_env.merge("GHOSTTY_VT_LIB" => ghostty_vt_lib, "CARGO_ENCODED_RUSTFLAGS" => rustflags)) do
+      # Let the terminal crate's build.rs build libghostty-vt from the staged source
+      # using the seeded Zig cache, instead of replicating its `zig build` flags here.
+      ghostty_vt_env = {
+        "GHOSTTY_SOURCE_DIR"      => buildpath/"ghostty-vt",
+        "GHOSTTY_VT_CACHE_DIR"    => buildpath/"ghostty-vt-cache",
+        "ZIG"                     => formula_opt_bin("zig")/"zig",
+        "CARGO_ENCODED_RUSTFLAGS" => rustflags,
+      }
+      with_env(wasm_env.merge(ghostty_vt_env)) do
         system "cargo", "build", "--lib", "--locked", "--offline", "--release",
                "--target", "wasm32-unknown-unknown",
                "--manifest-path", manifest,
