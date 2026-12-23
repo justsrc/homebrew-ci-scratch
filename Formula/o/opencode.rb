@@ -1,8 +1,8 @@
 class Opencode < Formula
   desc "AI coding agent, built for the terminal"
   homepage "https://opencode.ai"
-  url "https://github.com/anomalyco/opencode/archive/refs/tags/v2.6.6.tar.gz"
-  sha256 "fa288235fea6b2f9c3d0dd0247ce2fec169098383017a6c1ef7fb341f4060372"
+  url "https://github.com/anomalyco/opencode/archive/refs/tags/v2.6.7.tar.gz"
+  sha256 "0f77d5d2b259c8149bc89bbb5ef4d18cc659f336c64bca553aa8f103f2ef1f1c"
   license "MIT"
 
   livecheck do
@@ -72,9 +72,9 @@ class Opencode < Formula
   end
 
   resource "rune" do
-    url "https://github.com/anomalyco/rune/archive/be9106a4ece0e1b6c0dcfface706f5f8272f8732.tar.gz"
-    version "be9106a4ece0e1b6c0dcfface706f5f8272f8732"
-    sha256 "7c47badbeb5ff774e5c3e3193ec0bdb2a954336bb653c731a5894974e79d143b"
+    url "https://github.com/anomalyco/rune/archive/591bc516d500b169855c176a50eab40f38c11dec.tar.gz"
+    version "591bc516d500b169855c176a50eab40f38c11dec"
+    sha256 "88349379e4df24ece71fdf4375fe1ef4baf43a64070d77d4ee5380ff6f3ce2da"
 
     livecheck do
       url "https://raw.githubusercontent.com/anomalyco/opencode/refs/tags/v#{LATEST_VERSION}/packages/desktop/Cargo.toml"

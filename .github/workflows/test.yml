@@ -1,8 +1,11 @@
-name: Test opencode 2.6.6 formula
+name: Test opencode 2.6.7 formula
 
 on:
   pull_request:
   workflow_dispatch:
+  push:
+    branches:
+      - opencode-2.6.4
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -35,24 +38,28 @@ jobs:
           core_repo="$(brew --repository homebrew/core)"
           git -C "$core_repo" config user.name "CI Test"
           git -C "$core_repo" config user.email "ci@example.invalid"
-          curl -fsSL "https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/${FORMULA_REF}/Formula/o/opencode.rb" \
+          if ! grep -q '^  compatibility_version ' "$core_repo/Formula/p/powershell.rb"; then
+            if grep -q '^  revision ' "$core_repo/Formula/p/powershell.rb"; then
+              ruby -i -pe '$_ << "  compatibility_version 1\n" if /^  revision \d+$/.match?($_)' "$core_repo/Formula/p/powershell.rb"
+            else
+              ruby -i -pe '$_ << "  compatibility_version 1\n" if $_ == "  license \"MIT\"\n"' "$core_repo/Formula/p/powershell.rb"
+            fi
+            git -C "$core_repo" add Formula/p/powershell.rb
+            git -C "$core_repo" commit -m "powershell: add compatibility_version 1"
+          fi
+          curl -fsSL --retry 3 "https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/${FORMULA_REF}/Formula/o/opencode.rb" \
             -o "$core_repo/Formula/o/opencode.rb"
           git -C "$core_repo" add Formula/o/opencode.rb
-          git -C "$core_repo" commit -m "opencode 2.6.6"
+          git -C "$core_repo" commit -m "opencode 2.6.7"
 
       - name: Style check
-        run: HOMEBREW_NO_INSTALL_FROM_API=1 brew style --formula opencode
+        run: HOMEBREW_NO_INSTALL_FROM_API=1 brew style --formula opencode powershell
 
       - name: Livecheck (including resources)
-        run: HOMEBREW_NO_INSTALL_FROM_API=1 brew livecheck --resources --formula opencode
+        run: HOMEBREW_NO_INSTALL_FROM_API=1 brew livecheck --resources --autobump --formula opencode
 
       - name: Audit (strict, online)
-        run: |
-          # Audit currently requires `compatibility_version 1` on `powershell`
-          # (a separate prerequisite PR in Homebrew/homebrew-core).
-          core_repo="$(brew --repository homebrew/core)"
-          sed -i '/^  license "MIT"$/a\  compatibility_version 1' "$core_repo/Formula/p/powershell.rb"
-          HOMEBREW_NO_INSTALL_FROM_API=1 brew audit --strict --online --git --skip-style opencode
+        run: HOMEBREW_NO_INSTALL_FROM_API=1 brew audit --strict --online --git --skip-style opencode powershell
 
   build:
     needs: syntax
@@ -88,10 +95,10 @@ jobs:
           core_repo="$(brew --repository homebrew/core)"
           git -C "$core_repo" config user.name "CI Test"
           git -C "$core_repo" config user.email "ci@example.invalid"
-          curl -fsSL "https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/${FORMULA_REF}/Formula/o/opencode.rb" \
+          curl -fsSL --retry 3 "https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/${FORMULA_REF}/Formula/o/opencode.rb" \
             -o "$core_repo/Formula/o/opencode.rb"
           git -C "$core_repo" add Formula/o/opencode.rb
-          git -C "$core_repo" commit -m "opencode 2.6.6"
+          git -C "$core_repo" commit -m "opencode 2.6.7"
 
       - name: Install build dependencies
         run: HOMEBREW_NO_INSTALL_FROM_API=1 brew install --only-dependencies --formula opencode
