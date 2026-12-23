@@ -40,10 +40,13 @@ jobs:
           git -C "$core_repo" config user.email "ci@example.invalid"
           if ! grep -q '^  compatibility_version ' "$core_repo/Formula/p/powershell.rb"; then
             if grep -q '^  revision ' "$core_repo/Formula/p/powershell.rb"; then
-              ruby -i -pe '$_ << "  compatibility_version 1\n" if /^  revision \d+$/.match?($_)' "$core_repo/Formula/p/powershell.rb"
+              awk '{ print; if (!done && /^  revision [0-9]+$/) { print "  compatibility_version 1"; done=1 } }' \
+                "$core_repo/Formula/p/powershell.rb" > "$core_repo/Formula/p/powershell.rb.tmp"
             else
-              ruby -i -pe '$_ << "  compatibility_version 1\n" if $_ == "  license \"MIT\"\n"' "$core_repo/Formula/p/powershell.rb"
+              awk '{ print; if (!done && /^  license "MIT"$/) { print "  compatibility_version 1"; done=1 } }' \
+                "$core_repo/Formula/p/powershell.rb" > "$core_repo/Formula/p/powershell.rb.tmp"
             fi
+            mv "$core_repo/Formula/p/powershell.rb.tmp" "$core_repo/Formula/p/powershell.rb"
             git -C "$core_repo" add Formula/p/powershell.rb
             git -C "$core_repo" commit -m "powershell: add compatibility_version 1"
           fi
