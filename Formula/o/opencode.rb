@@ -23,7 +23,6 @@ class Opencode < Formula
   depends_on "binaryen" => :build
   depends_on "bun" => :build
   depends_on "lld" => :build
-  depends_on "llvm" => :build
   depends_on "powershell" => :build
   depends_on "rust" => :build
   depends_on "rust-wasm" => :build
@@ -142,10 +141,9 @@ class Opencode < Formula
 
     # Build libghostty-vt for the Rune Web terminal guest using Zig 0.17 offline
     ghostty_vt_prefix = buildpath/"ghostty-vt-out"
-    ghostty_vt_cache = buildpath/"ghostty-vt-zig-cache"
     ghostty_vt_rev = resource("ghostty-vt").version.to_s[0, 7]
     cd "ghostty-vt" do
-      with_env(ZIG_GLOBAL_CACHE_DIR: ghostty_vt_cache) do
+      with_env(ZIG_GLOBAL_CACHE_DIR: buildpath/"ghostty-vt-zig-cache") do
         system formula_opt_bin("zig")/"zig", "build",
                "-Demit-lib-vt=true",
                "-Doptimize=ReleaseSmall",
@@ -166,86 +164,54 @@ class Opencode < Formula
       system "cargo", "install", *std_cargo_args(root: buildpath/"wasm-bindgen")
     end
 
-    rune_cli_root = buildpath/"rune-cli"
-    mermaid_target = buildpath/"mermaid-wasm-target"
-    spell_target = buildpath/"spell-wasm-target"
-    terminal_target = buildpath/"terminal-wasm-target"
-
     wasm_opt = formula_opt_bin("binaryen")/"wasm-opt"
     wasm_opt_flags = %w[
-      -Oz --converge
-      --enable-bulk-memory
-      --enable-nontrapping-float-to-int
-      --enable-sign-ext
-      --enable-mutable-globals
-      --enable-reference-types
-      --enable-multivalue
+      -Oz --converge --enable-bulk-memory --enable-nontrapping-float-to-int
+      --enable-sign-ext --enable-mutable-globals --enable-reference-types --enable-multivalue
     ]
-
     wasm_env = {
       "PATH"                                       => "#{buildpath}/wasm-bindgen/bin:#{ENV["PATH"]}",
       "HOMEBREW_RUSTFLAGS"                         => nil,
-      "CC_wasm32_unknown_unknown"                  => formula_opt_bin("llvm")/"clang",
-      "AR_wasm32_unknown_unknown"                  => formula_opt_bin("llvm")/"llvm-ar",
-      "OBJCOPY"                                    => formula_opt_bin("llvm")/"llvm-objcopy",
       "CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_LINKER" => "wasm-ld",
       "CARGO_NET_OFFLINE"                          => "true",
     }
     base_wasm_flags = ["--sysroot", HOMEBREW_PREFIX]
-    mem_64m_flags = [*base_wasm_flags, "-C", "link-arg=--max-memory=67108864"].join("\x1f")
-    mem_256m_flags = [*base_wasm_flags, "-C", "link-arg=--max-memory=268435456"].join("\x1f")
 
-    resource("rune").stage do
-      with_env(RUNE_CLI_REV: resource("rune").version.to_s) do
-        system "cargo", "install", *std_cargo_args(path: "crates/rune-cli", root: rune_cli_root)
-      end
-
-      mermaid_env = wasm_env.merge("CARGO_ENCODED_RUSTFLAGS" => mem_64m_flags)
-      with_env(mermaid_env) do
-        system "cargo", "build", "--lib", "--locked", "--offline", "--release",
-               "--target", "wasm32-unknown-unknown",
-               "--manifest-path", "tools/mermaid-wasm/Cargo.toml",
-               "--target-dir", mermaid_target
-      end
-
-      spell_env = wasm_env.merge("CARGO_ENCODED_RUSTFLAGS" => mem_256m_flags)
-      with_env(spell_env) do
-        system "cargo", "build", "--lib", "--locked", "--offline", "--release",
-               "--target", "wasm32-unknown-unknown",
-               "--manifest-path", "tools/spell-wasm/Cargo.toml",
-               "--target-dir", spell_target
-      end
+    (buildpath/"rune").install resource("rune")
+    with_env(RUNE_CLI_REV: resource("rune").version.to_s) do
+      system "cargo", "install", *std_cargo_args(path: "rune/crates/rune-cli", root: buildpath/"rune-cli")
     end
 
-    terminal_env = wasm_env.merge(
-      "GHOSTTY_VT_LIB"          => ghostty_vt_lib,
-      "CARGO_ENCODED_RUSTFLAGS" => mem_256m_flags,
-    )
-    with_env(terminal_env) do
-      system "cargo", "build", "--lib", "--locked", "--offline", "--release",
-             "--target", "wasm32-unknown-unknown",
-             "--manifest-path", "packages/desktop/tools/terminal-wasm/Cargo.toml",
-             "--target-dir", terminal_target
+    guest_wasms = {
+      "MERMAID_WASM"  => [buildpath/"rune/tools/mermaid-wasm/Cargo.toml", "mermaid_wasm.wasm", 67_108_864],
+      "SPELL_WASM"    => [buildpath/"rune/tools/spell-wasm/Cargo.toml", "spell_wasm.wasm", 268_435_456],
+      "TERMINAL_WASM" => [
+        buildpath/"packages/desktop/tools/terminal-wasm/Cargo.toml",
+        "terminal_wasm.wasm",
+        268_435_456,
+        "--enable-extended-const",
+      ],
+    }.transform_values do |manifest, bin_name, max_mem, *extra_opt_flags|
+      key = bin_name.delete_suffix(".wasm")
+      target_dir = buildpath/"#{key}-target"
+      out_wasm = buildpath/bin_name.tr("_", "-")
+      rustflags = [*base_wasm_flags, "-C", "link-arg=--max-memory=#{max_mem}"].join("\x1f")
+      with_env(wasm_env.merge("GHOSTTY_VT_LIB" => ghostty_vt_lib, "CARGO_ENCODED_RUSTFLAGS" => rustflags)) do
+        system "cargo", "build", "--lib", "--locked", "--offline", "--release",
+               "--target", "wasm32-unknown-unknown",
+               "--manifest-path", manifest,
+               "--target-dir", target_dir
+      end
+      system wasm_opt, *wasm_opt_flags, *extra_opt_flags, "-o", out_wasm,
+             target_dir/"wasm32-unknown-unknown/release"/bin_name
+      out_wasm
     end
-
-    mermaid_wasm = buildpath/"mermaid.wasm"
-    spell_wasm = buildpath/"spell.wasm"
-    terminal_wasm = buildpath/"terminal.wasm"
-    system wasm_opt, *wasm_opt_flags, "-o", mermaid_wasm,
-           mermaid_target/"wasm32-unknown-unknown/release/mermaid_wasm.wasm"
-    system wasm_opt, *wasm_opt_flags, "-o", spell_wasm,
-           spell_target/"wasm32-unknown-unknown/release/spell_wasm.wasm"
-    system wasm_opt, *wasm_opt_flags, "--enable-extended-const", "-o", terminal_wasm,
-           terminal_target/"wasm32-unknown-unknown/release/terminal_wasm.wasm"
 
     web_dir = buildpath/"web"
-    web_env = wasm_env.merge(
+    web_env = wasm_env.merge(guest_wasms).merge(
       "CARGO_ENCODED_RUSTFLAGS" => base_wasm_flags.join("\x1f"),
       "CARGO_INCREMENTAL"       => "0",
-      "RUNE_CLI"                => rune_cli_root/"bin/rune",
-      "MERMAID_WASM"            => mermaid_wasm,
-      "SPELL_WASM"              => spell_wasm,
-      "TERMINAL_WASM"           => terminal_wasm,
+      "RUNE_CLI"                => buildpath/"rune-cli/bin/rune",
       "WASM_OPT"                => wasm_opt,
     )
     cd "packages/desktop" do
