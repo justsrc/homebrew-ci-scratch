@@ -28,7 +28,15 @@ jobs:
       - name: Show toolchain
         run: |
           test "$(uname -m)" = arm64
-          sudo xcode-select -switch /Applications/Xcode_27.app
+          ls -d /Applications/Xcode*.app
+          candidate=""
+          for app in /Applications/Xcode_27*.app; do
+            [[ -d "$app" ]] && candidate="$app"
+          done
+          if [[ -n "$candidate" ]]; then
+            echo "Selecting $candidate"
+            sudo xcode-select -switch "$candidate"
+          fi
           xcodebuild -version
 
       - name: Install mise
