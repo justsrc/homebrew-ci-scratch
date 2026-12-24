@@ -14,7 +14,7 @@ permissions:
 
 jobs:
   build:
-    runs-on: xcode-27
+    runs-on: macos-26
     timeout-minutes: 90
     steps:
       - name: Check out upstream Cork at tag
@@ -28,6 +28,7 @@ jobs:
       - name: Show toolchain
         run: |
           test "$(uname -m)" = arm64
+          sudo xcode-select -switch /Applications/Xcode_27.app
           xcodebuild -version
 
       - name: Install mise
@@ -44,7 +45,8 @@ jobs:
           [[ -n "$tuist_version" ]] || { echo "No tuist version in .mise.toml" >&2; exit 1; }
           echo "tuist=$tuist_version"
           mise exec "tuist@$tuist_version" -- tuist install
-          SELF_COMPILED=1 mise exec "tuist@$tuist_version" -- tuist generate --cache-profile none
+          SELF_COMPILED=1 mise exec "tuist@$tuist_version" -- tuist generate
+          ls -d *.xcodeproj *.xcworkspace 2>/dev/null || true
           schemes="$(xcodebuild -list -project Cork.xcodeproj 2>/dev/null | sed -n '/Schemes:/,$p')"
           printf '%s\n' "$schemes"
           grep -qE '^[[:space:]]+Self-Compiled[[:space:]]*$' <<< "$schemes" \
@@ -53,8 +55,13 @@ jobs:
       - name: Build Cork Self-Compiled (Release, arm64, ad-hoc)
         working-directory: source
         run: |
+          if [[ -d Cork.xcworkspace ]]; then
+            target=(-workspace Cork.xcworkspace)
+          else
+            target=(-project Cork.xcodeproj)
+          fi
           xcodebuild build \
-            -project Cork.xcodeproj \
+            "${target[@]}" \
             -scheme Self-Compiled \
             -configuration Release \
             -destination 'generic/platform=macOS' \
