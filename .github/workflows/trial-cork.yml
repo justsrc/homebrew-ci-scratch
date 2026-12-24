@@ -37,6 +37,8 @@ jobs:
         working-directory: source
         run: |
           defaults write com.apple.dt.Xcode IDESkipPackagePluginFingerprintValidatation -bool YES
+          defaults write com.apple.dt.Xcode IDESkipPackagePluginFingerprintValidation -bool YES
+          defaults write com.apple.dt.Xcode IDEPackageEnablePrebuilts NO
           mise trust
           tuist_version="$(grep -oE '[0-9]+\.[0-9]+\.[0-9]+' .mise.toml | head -1)"
           [[ -n "$tuist_version" ]] || { echo "No tuist version in .mise.toml" >&2; exit 1; }
