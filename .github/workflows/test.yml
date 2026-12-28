@@ -1,99 +1,90 @@
-name: Test opencode 2.6.4 formula
+name: Trial Powrful build
 
 on:
-  pull_request:
   workflow_dispatch:
+    inputs:
+      ref:
+        description: Upstream Powrful ref to build
+        required: true
+        type: string
+        default: chore/latest-versions
+
+permissions:
+  contents: read
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
-
-env:
-  HOMEBREW_DEVELOPER: "1"
-  HOMEBREW_GITHUB_ACTIONS: "1"
-  HOMEBREW_NO_AUTO_UPDATE: "1"
-  HOMEBREW_NO_INSTALL_FROM_API: "1"
-  HOMEBREW_NO_BUILD_ERROR_ISSUES: "1"
-  HOMEBREW_NO_ANALYTICS: "1"
-  FORMULA_REF: ${{ github.event.pull_request.head.sha || github.sha }}
+  cancel-in-progress: false
 
 jobs:
-  syntax:
-    name: Syntax, livecheck, and audit
-    runs-on: ubuntu-24.04
-    container:
-      image: ghcr.io/homebrew/brew:main
-    timeout-minutes: 15
-    steps:
-      - name: Set up Homebrew
-        uses: Homebrew/actions/setup-homebrew@0b16b605ebbe8881267b416ec353d8c56db035f2 # 2026.12.16.1
-        with:
-          core: true
-          cask: false
-
-      - name: Stage formula in homebrew-core
-        run: |
-          core_repo="$(brew --repository homebrew/core)"
-          git -C "$core_repo" config user.name "CI Test"
-          git -C "$core_repo" config user.email "ci@example.invalid"
-          curl -fsSL "https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/${FORMULA_REF}/Formula/o/opencode.rb" \
-            -o "$core_repo/Formula/o/opencode.rb"
-          git -C "$core_repo" add Formula/o/opencode.rb
-          git -C "$core_repo" commit -m "opencode 2.6.4"
-
-      - name: Style check
-        run: brew style --formula opencode
-
-      - name: Livecheck (including resources)
-        run: brew livecheck --resources --formula opencode
-
-      - name: Audit (strict, online)
-        run: brew audit --strict --online --git --skip-style opencode
-
   build:
-    needs: syntax
-    name: ${{ matrix.name }}
-    runs-on: ${{ matrix.runner }}
-    container: ${{ matrix.container }}
+    runs-on: xcode-27
     timeout-minutes: 90
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: Linux x86_64
-            runner: ubuntu-24.04
-            container: ghcr.io/homebrew/brew:main
-          - name: Linux arm64
-            runner: ubuntu-24.04-arm
-            container: ghcr.io/homebrew/brew:main
-          - name: macOS 15-arm64
-            runner: macos-15
-          - name: macOS 26-arm64
-            runner: macos-26
-          - name: macOS 27-arm64
-            runner: xcode-27
+    env:
+      SQLX_OFFLINE: "true"
     steps:
-      - name: Set up Homebrew
-        uses: Homebrew/actions/setup-homebrew@0b16b605ebbe8881267b416ec353d8c56db035f2 # 2026.12.16.1
+      - name: Check out upstream Powrful at ref
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          core: true
-          cask: false
+          repository: justsrc/powrful
+          ref: ${{ inputs.ref }}
+          path: source
+          persist-credentials: false
 
-      - name: Stage formula in homebrew-core
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: source/.bun-version
+
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version-file: source/.node-version
+
+      - name: Install dependencies
+        working-directory: source
+        run: bun install --frozen-lockfile
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: stable
+          targets: aarch64-apple-darwin
+
+      - name: Verify Apple Silicon runner
+        run: test "$(uname -m)" = arm64
+
+      - name: Build Powrful (release, arm64, ad-hoc)
+        working-directory: source
+        env:
+          # No paid Apple Developer account, so no Developer ID cert or
+          # notarization. Ad-hoc signing keeps the arm64 binary runnable.
+          APPLE_SIGNING_IDENTITY: "-"
+          CI: "false"
+        run: ./node_modules/.bin/tauri build --target aarch64-apple-darwin -- --locked
+
+      - name: Package zip and DMG
         run: |
-          core_repo="$(brew --repository homebrew/core)"
-          git -C "$core_repo" config user.name "CI Test"
-          git -C "$core_repo" config user.email "ci@example.invalid"
-          curl -fsSL "https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/${FORMULA_REF}/Formula/o/opencode.rb" \
-            -o "$core_repo/Formula/o/opencode.rb"
-          git -C "$core_repo" add Formula/o/opencode.rb
-          git -C "$core_repo" commit -m "opencode 2.6.4"
+          version="$(jq -r .version source/src-tauri/tauri.conf.json)"
+          sha="$(git -C source rev-parse --short=9 HEAD)"
+          app="$GITHUB_WORKSPACE/source/target/aarch64-apple-darwin/release/bundle/macos/Powrful.app"
+          test -d "$app"
+          file "$app/Contents/MacOS/powrful"
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist"
+          codesign --verify --deep --strict "$app"
+          out="$RUNNER_TEMP/package"
+          mkdir -p "$out/staging"
+          ditto "$app" "$out/staging/Powrful.app"
+          ln -s /Applications "$out/staging/Applications"
+          COPYFILE_DISABLE=1 ditto -c -k --keepParent "$app" "$out/Powrful-$version-$sha-arm64.zip"
+          hdiutil create -volname "Powrful $version" -srcfolder "$out/staging" \
+            -fs HFS+ -format UDZO "$out/Powrful-$version-$sha-arm64.dmg"
+          ls -lh "$out"
+          shasum -a 256 "$out"/*.zip "$out"/*.dmg
 
-      - name: Install build dependencies
-        run: brew install --only-dependencies --formula opencode
-
-      - name: Build from source
-        run: brew install --formula --build-from-source --verbose opencode
-
-      - name: Run brew test
-        run: brew test --verbose opencode
+      - name: Upload artifacts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: powrful-pr73-trial
+          path: ${{ runner.temp }}/package/*
+          if-no-files-found: error
