@@ -93,6 +93,8 @@ class Opencode < Formula
 
   allow_network_access! :test
 
+  deny_network_access! :build
+
   def fetch
     (buildpath/"ghostty").install resource("ghostty")
     cd "ghostty" do
@@ -144,61 +146,35 @@ class Opencode < Formula
     end
 
     wasm_opt = formula_opt_bin("binaryen")/"wasm-opt"
-    wasm_opt_flags = %w[
-      -Oz --converge --enable-bulk-memory --enable-nontrapping-float-to-int
-      --enable-sign-ext --enable-mutable-globals --enable-reference-types --enable-multivalue
-    ]
+
+    # web.ps1's companion builds set their own CARGO_ENCODED_RUSTFLAGS, which overrides
+    # the rust-wasm sysroot, so inject --sysroot via a rustc wrapper they inherit.
+    rustc = formula_opt_bin("rust")/"rustc"
+    rustc_wrapper = buildpath/"rustc-sysroot-wrapper"
+    rustc_wrapper.write <<~SH
+      #!/bin/sh
+      exec "#{rustc}" --sysroot "#{HOMEBREW_PREFIX}" "$@"
+    SH
+    rustc_wrapper.chmod 0755
+
+    # Let web.ps1 build the companion guests (rune-cli, mermaid/spell/terminal wasms)
+    # itself, and let terminal's build.rs build libghostty-vt from the staged source
+    # using the seeded Zig cache.
     wasm_env = {
       "PATH"                                       => "#{buildpath}/wasm-bindgen/bin:#{ENV["PATH"]}",
       "HOMEBREW_RUSTFLAGS"                         => nil,
       "CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_LINKER" => "wasm-ld",
       "CARGO_NET_OFFLINE"                          => "true",
+      "RUSTC"                                      => rustc_wrapper,
+      "GHOSTTY_SOURCE_DIR"                         => buildpath/"ghostty-vt",
+      "GHOSTTY_VT_CACHE_DIR"                       => buildpath/"ghostty-vt-cache",
+      "ZIG"                                        => formula_opt_bin("zig")/"zig",
     }
-    base_wasm_flags = ["--sysroot", HOMEBREW_PREFIX]
-
-    (buildpath/"rune").install resource("rune")
-    with_env(RUNE_CLI_REV: resource("rune").version.to_s) do
-      system "cargo", "install", *std_cargo_args(path: "rune/crates/rune-cli", root: buildpath/"rune-cli")
-    end
-
-    guest_wasms = {
-      "MERMAID_WASM"  => [buildpath/"rune/tools/mermaid-wasm/Cargo.toml", "mermaid_wasm.wasm", 67_108_864],
-      "SPELL_WASM"    => [buildpath/"rune/tools/spell-wasm/Cargo.toml", "spell_wasm.wasm", 268_435_456],
-      "TERMINAL_WASM" => [
-        buildpath/"packages/desktop/tools/terminal-wasm/Cargo.toml",
-        "terminal_wasm.wasm",
-        268_435_456,
-        "--enable-extended-const",
-      ],
-    }.transform_values do |manifest, bin_name, max_mem, *extra_opt_flags|
-      key = bin_name.delete_suffix(".wasm")
-      target_dir = buildpath/"#{key}-target"
-      out_wasm = buildpath/bin_name.tr("_", "-")
-      rustflags = [*base_wasm_flags, "-C", "link-arg=--max-memory=#{max_mem}"].join("\x1f")
-      # Let the terminal crate's build.rs build libghostty-vt from the staged source
-      # using the seeded Zig cache, instead of replicating its `zig build` flags here.
-      ghostty_vt_env = {
-        "GHOSTTY_SOURCE_DIR"      => buildpath/"ghostty-vt",
-        "GHOSTTY_VT_CACHE_DIR"    => buildpath/"ghostty-vt-cache",
-        "ZIG"                     => formula_opt_bin("zig")/"zig",
-        "CARGO_ENCODED_RUSTFLAGS" => rustflags,
-      }
-      with_env(wasm_env.merge(ghostty_vt_env)) do
-        system "cargo", "build", "--lib", "--locked", "--offline", "--release",
-               "--target", "wasm32-unknown-unknown",
-               "--manifest-path", manifest,
-               "--target-dir", target_dir
-      end
-      system wasm_opt, *wasm_opt_flags, *extra_opt_flags, "-o", out_wasm,
-             target_dir/"wasm32-unknown-unknown/release"/bin_name
-      out_wasm
-    end
 
     web_dir = buildpath/"web"
-    web_env = wasm_env.merge(guest_wasms).merge(
-      "CARGO_ENCODED_RUSTFLAGS" => base_wasm_flags.join("\x1f"),
+    web_env = wasm_env.merge(
+      "CARGO_ENCODED_RUSTFLAGS" => ["--sysroot", HOMEBREW_PREFIX].join("\x1f"),
       "CARGO_INCREMENTAL"       => "0",
-      "RUNE_CLI"                => buildpath/"rune-cli/bin/rune",
       "WASM_OPT"                => wasm_opt,
     )
     cd "packages/desktop" do
