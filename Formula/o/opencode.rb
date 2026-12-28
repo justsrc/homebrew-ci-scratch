@@ -115,7 +115,6 @@ class Opencode < Formula
 
     system "cargo", "fetch", *std_cargo_fetch_args, "--manifest-path", "packages/process-daemon/Cargo.toml"
     system "cargo", "fetch", "--locked", "--manifest-path", "packages/desktop/Cargo.toml"
-    system "cargo", "fetch", "--locked", "--manifest-path", "packages/desktop/tools/terminal-wasm/Cargo.toml"
 
     resource("wasm-bindgen").stage do
       system "cargo", "fetch", *std_cargo_fetch_args
@@ -123,8 +122,6 @@ class Opencode < Formula
 
     resource("rune").stage do
       system "cargo", "fetch", *std_cargo_fetch_args
-      system "cargo", "fetch", "--locked", "--manifest-path", "tools/mermaid-wasm/Cargo.toml"
-      system "cargo", "fetch", "--locked", "--manifest-path", "tools/spell-wasm/Cargo.toml"
     end
 
     system "bun", "install", "--frozen-lockfile"
