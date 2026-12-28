@@ -153,6 +153,11 @@ class Opencode < Formula
     rustc_wrapper = buildpath/"rustc-sysroot-wrapper"
     rustc_wrapper.write <<~SH
       #!/bin/sh
+      for arg in "$@"; do
+        case $arg in
+          --sysroot|--sysroot=*) exec "#{rustc}" "$@" ;;
+        esac
+      done
       exec "#{rustc}" --sysroot "#{HOMEBREW_PREFIX}" "$@"
     SH
     rustc_wrapper.chmod 0755
