@@ -52,7 +52,8 @@ class Opencode < Formula
     sha256 "ed57ae9b95581c88f2614e976c1d3f146c02d443a3c26139200eb9de6e645eb4"
 
     livecheck do
-      url "https://raw.githubusercontent.com/anomalyco/opencode/refs/tags/v#{LATEST_VERSION}/packages/desktop/crates/terminal/build_support.rs"
+      url "https://raw.githubusercontent.com/anomalyco/opencode/refs/tags/v#{LATEST_VERSION}/packages/desktop/crates/terminal/build_support.rs",
+          user_agent: :browser
       regex(/GHOSTTY_COMMIT.*?=\s*"(\h{40})"/i)
     end
   end
