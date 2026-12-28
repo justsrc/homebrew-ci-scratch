@@ -27,7 +27,6 @@ class Opencode < Formula
   depends_on "rust" => :build
   depends_on "rust-wasm" => :build
   depends_on "zig" => :build
-  depends_on "zig@0.16" => :build
   depends_on "ripgrep"
 
   on_linux do
@@ -99,7 +98,7 @@ class Opencode < Formula
   def fetch
     (buildpath/"ghostty").install resource("ghostty")
     cd "ghostty" do
-      system formula_opt_bin("zig@0.16")/"zig", "build", "--fetch=all"
+      system formula_opt_bin("zig")/"zig", "build", "--fetch=all"
     end
 
     (buildpath/"ghostty-vt").install resource("ghostty-vt")
@@ -138,9 +137,7 @@ class Opencode < Formula
     ENV["OPENCODE_ZIG_CPU"] = Hardware.zig_cpu(ENV.effective_arch).to_s
 
     # Build the persistent PTY helper from source instead of embedding the prebuilt npm binary
-    with_env(PATH: "#{formula_opt_bin("zig@0.16")}:#{ENV["PATH"]}") do
-      system "cargo", "install", *std_cargo_args(path: "packages/process-daemon", root: buildpath/"opencode-pty")
-    end
+    system "cargo", "install", *std_cargo_args(path: "packages/process-daemon", root: buildpath/"opencode-pty")
 
     resource("wasm-bindgen").stage do
       system "cargo", "install", *std_cargo_args(root: buildpath/"wasm-bindgen")
