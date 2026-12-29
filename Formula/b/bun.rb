@@ -179,7 +179,7 @@ class Bun < Formula
     # Nested dep builds run `cmake --build` without `--parallel`, four at a time
     # (the `dep` ninja pool), so each one spawns its own core-count worth of
     # compilers on top of the outer build and Homebrew's job limit is ignored.
-    ENV["CMAKE_BUILD_PARALLEL_LEVEL"] = ENV.make_jobs.to_s
+    ENV["CMAKE_BUILD_PARALLEL_LEVEL"] = [(ENV.make_jobs / 4.0).ceil, 1].max.to_s
 
     args = ["--canary=off"]
     # Unless it detects CI, bun takes the deployment target from the SDK's major
