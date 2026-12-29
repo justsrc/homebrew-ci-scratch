@@ -1,4 +1,4 @@
-name: Test opencode 2.6.4 formula
+name: Test bun 1.5.0 formula
 
 on:
   pull_request:
@@ -36,26 +36,26 @@ jobs:
           core_repo="$(brew --repository homebrew/core)"
           git -C "$core_repo" config user.name "CI Test"
           git -C "$core_repo" config user.email "ci@example.invalid"
-          curl -fsSL "https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/${FORMULA_REF}/Formula/o/opencode.rb" \
-            -o "$core_repo/Formula/o/opencode.rb"
-          git -C "$core_repo" add Formula/o/opencode.rb
-          git -C "$core_repo" commit -m "opencode 2.6.4"
+          curl -fsSL "https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/${FORMULA_REF}/Formula/b/bun.rb" \
+            -o "$core_repo/Formula/b/bun.rb"
+          git -C "$core_repo" add Formula/b/bun.rb
+          git -C "$core_repo" commit -m "bun 1.5.0"
 
       - name: Style check
-        run: brew style --formula opencode
+        run: brew style --formula bun
 
       - name: Livecheck (including resources)
-        run: brew livecheck --resources --formula opencode
+        run: brew livecheck --resources --formula bun
 
       - name: Audit (strict, online)
-        run: brew audit --strict --online --git --skip-style opencode
+        run: brew audit --strict --online --git --skip-style bun
 
   build:
     needs: syntax
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.runner }}
     container: ${{ matrix.container }}
-    timeout-minutes: 90
+    timeout-minutes: 360
     strategy:
       fail-fast: false
       matrix:
@@ -84,16 +84,22 @@ jobs:
           core_repo="$(brew --repository homebrew/core)"
           git -C "$core_repo" config user.name "CI Test"
           git -C "$core_repo" config user.email "ci@example.invalid"
-          curl -fsSL "https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/${FORMULA_REF}/Formula/o/opencode.rb" \
-            -o "$core_repo/Formula/o/opencode.rb"
-          git -C "$core_repo" add Formula/o/opencode.rb
-          git -C "$core_repo" commit -m "opencode 2.6.4"
+          curl -fsSL "https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/${FORMULA_REF}/Formula/b/bun.rb" \
+            -o "$core_repo/Formula/b/bun.rb"
+          git -C "$core_repo" add Formula/b/bun.rb
+          git -C "$core_repo" commit -m "bun 1.5.0"
 
       - name: Install build dependencies
-        run: brew install --only-dependencies --formula opencode
+        env:
+          HOMEBREW_NO_INSTALL_FROM_API: "1"
+        run: brew install --only-dependencies --formula bun
 
       - name: Build from source
-        run: brew install --formula --build-from-source --verbose opencode
+        env:
+          HOMEBREW_NO_INSTALL_FROM_API: "1"
+        run: brew install --formula --build-from-source --verbose bun
 
       - name: Run brew test
-        run: brew test --verbose opencode
+        env:
+          HOMEBREW_NO_INSTALL_FROM_API: "1"
+        run: brew test --verbose bun
